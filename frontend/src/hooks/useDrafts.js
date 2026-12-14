@@ -16,6 +16,8 @@ export default function useDrafts() {
     tone: 'neutral',
     point_of_view: 'summary',
     your_take: null,
+    voice_profile: null,
+    banned_words: undefined,
   })
 
   async function generate(payload) {
@@ -27,6 +29,8 @@ export default function useDrafts() {
         tone: payload.tone || 'neutral',
         point_of_view: payload.point_of_view || 'summary',
         your_take: payload.your_take || null,
+        voice_profile: payload.voice_profile || null,
+        banned_words: payload.banned_words,
       })
       setArticleText(data.article?.text || '')
       setArticleInfo(data.article || null)
@@ -62,6 +66,10 @@ export default function useDrafts() {
         tone: styleSettings.tone,
         point_of_view: styleSettings.point_of_view,
         ...(styleSettings.your_take ? { your_take: styleSettings.your_take } : {}),
+        ...(styleSettings.voice_profile ? { voice_profile: styleSettings.voice_profile } : {}),
+        ...(styleSettings.banned_words !== undefined
+          ? { banned_words: styleSettings.banned_words }
+          : {}),
       })
       const fresh = data.draft
       // Replace only this platform's draft; other entries keep their identity.

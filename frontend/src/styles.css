@@ -292,6 +292,40 @@ legend {
   gap: 0.75rem;
 }
 
+.voice-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.25rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.voice-panel h2 {
+  margin: 0;
+}
+
+.voice-create-form,
+.voice-edit-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.voice-banned {
+  display: grid;
+  gap: 0.75rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
 @media (max-width: 480px) {
   .app {
     padding: 1.5rem 1rem 3rem;

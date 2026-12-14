@@ -6,7 +6,9 @@ import DraftCard from './components/DraftCard.jsx'
 import ErrorBanner from './components/ErrorBanner.jsx'
 import SourceForm from './components/SourceForm.jsx'
 import ThemeToggleButton from './components/ThemeToggleButton.jsx'
+import VoiceProfilePanel from './components/VoiceProfilePanel.jsx'
 import useDrafts from './hooks/useDrafts.js'
+import useVoiceProfile from './hooks/useVoiceProfile.js'
 import useTheme from './hooks/useTheme.js'
 
 export default function App() {
@@ -26,6 +28,7 @@ export default function App() {
   const focusTextOnMode = useRef(false)
 
   const draftsState = useDrafts()
+  const voice = useVoiceProfile()
   const { isDark, toggleTheme } = useTheme()
 
   useEffect(() => {
@@ -63,8 +66,13 @@ export default function App() {
   }, [])
 
   async function handleSubmit(payload) {
+    const enriched = {
+      ...payload,
+      ...(voice.voiceEnabled && voice.profile ? { voice_profile: voice.profile } : {}),
+      banned_words: voice.bannedWords,
+    }
     try {
-      await draftsState.generate(payload)
+      await draftsState.generate(enriched)
     } catch (err) {
       const isFallback =
         err?.details?.fallback === 'paste_text' || FALLBACK_CODES.includes(err?.code)
@@ -95,6 +103,19 @@ export default function App() {
       </section>
 
       <ErrorBanner error={draftsState.generationError} />
+
+      <VoiceProfilePanel
+        profile={voice.profile}
+        onProfileChange={voice.updateProfile}
+        onDeleteProfile={voice.deleteProfile}
+        voiceEnabled={voice.voiceEnabled}
+        onVoiceEnabledChange={voice.setVoiceEnabled}
+        bannedWords={voice.bannedWords}
+        onBannedWordsChange={voice.setBannedWords}
+        onCreateProfile={voice.createProfile}
+        isCreating={voice.isCreating}
+        createError={voice.createError}
+      />
 
       <SourceForm
         platforms={platforms}

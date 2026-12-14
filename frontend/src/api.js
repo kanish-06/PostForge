@@ -54,6 +54,10 @@ export function generatePosts(payload) {
   return request('/generate', { method: 'POST', body: JSON.stringify(payload) })
 }
 
+export function createVoiceProfile(payload) {
+  return request('/voice-profile', { method: 'POST', body: JSON.stringify(payload) })
+}
+
 export function regeneratePost(payload) {
   return request('/regenerate', { method: 'POST', body: JSON.stringify(payload) })
 }

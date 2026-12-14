@@ -14,7 +14,7 @@ from app.services.rate_limit import rate_limiter
 from app.utils.http import error_response
 from app.utils.logging import log_request_summary, request_id_for
 
-RATE_LIMITED_PATHS = {"/api/generate", "/api/regenerate"}
+RATE_LIMITED_PATHS = {"/api/generate", "/api/regenerate", "/api/voice-profile"}
 
 
 class RequestIDMiddleware(BaseHTTPMiddleware):

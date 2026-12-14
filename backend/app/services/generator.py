@@ -11,12 +11,14 @@ from pydantic import BaseModel
 
 from app.config import Settings, get_settings
 from app.models.schemas import (
+    DEFAULT_BANNED_WORDS,
     PLATFORM_INFO,
     DraftInfo,
     Platform,
     PlatformErrorInfo,
     PointOfView,
     Tone,
+    VoiceProfile,
 )
 from app.prompts.condense_prompt import (
     build_batch_length_repair_prompt,
@@ -46,6 +48,7 @@ X_SAFETY_BUFFER = 20
 URL_SEPARATOR = "\n\n"
 WARNING_HASHTAG_COUNT = "HASHTAG_COUNT_OUT_OF_RANGE"
 WARNING_OVER_LIMIT = "OVER_LIMIT"
+WARNING_BANNED_WORD = "BANNED_WORD_PRESENT"
 # One batch call must fit every selected draft in a single response, so its
 # output cap has a floor well above the single-draft default.
 BATCH_MIN_MAX_TOKENS = 4096
@@ -119,6 +122,26 @@ def remove_source_url(text: str, source_url: str | None) -> str:
     return text
 
 
+def _effective_banned_words(banned_words: list[str] | None) -> list[str]:
+    """``None`` means the default banned list; an explicit ``[]`` disables it."""
+
+    return list(DEFAULT_BANNED_WORDS) if banned_words is None else list(banned_words)
+
+
+def find_banned_words(text: str, banned_words: list[str]) -> list[str]:
+    """Return banned terms present in ``text`` (case/whitespace-insensitive)."""
+
+    normalized_text = " ".join(text.lower().split())
+    found: list[str] = []
+    seen: set[str] = set()
+    for term in banned_words:
+        normalized_term = " ".join(term.lower().split())
+        if normalized_term and normalized_term in normalized_text and normalized_term not in seen:
+            seen.add(normalized_term)
+            found.append(term)
+    return found
+
+
 def _prepare_text(platform: Platform, raw: Any, source_url: str | None) -> tuple[str, bool]:
     """Clean one raw post and append the source link if it fits."""
 
@@ -128,7 +151,13 @@ def _prepare_text(platform: Platform, raw: Any, source_url: str | None) -> tuple
     return append_source_url(platform, text, source_url)
 
 
-def _build_draft_info(platform: Platform, text: str, url_included: bool, source_url: str | None) -> DraftInfo:
+def _build_draft_info(
+    platform: Platform,
+    text: str,
+    url_included: bool,
+    source_url: str | None,
+    banned_words: list[str] | None = None,
+) -> DraftInfo:
     """Count, flag over-limit text, and extract hashtags (from the text itself)."""
 
     info = PLATFORM_INFO[platform]
@@ -142,6 +171,9 @@ def _build_draft_info(platform: Platform, text: str, url_included: bool, source_
     low, high = info.hashtags
     if not low <= len(hashtags) <= high:
         warnings.append(WARNING_HASHTAG_COUNT)
+
+    if banned_words and find_banned_words(hashtag_source, banned_words):
+        warnings.append(WARNING_BANNED_WORD)
 
     return DraftInfo(
         platform=platform,
@@ -165,6 +197,8 @@ def generate_draft(
     tone: Tone | str = Tone.NEUTRAL,
     point_of_view: PointOfView | str = PointOfView.SUMMARY,
     your_take: str | None = None,
+    voice_profile: VoiceProfile | dict[str, Any] | None = None,
+    banned_words: list[str] | None = None,
     temperature: float | None = None,
     chain: Any | None = None,
     repair_chain: Any | None = None,
@@ -183,6 +217,7 @@ def generate_draft(
         temperature=temperature,
     )
 
+    effective_banned = _effective_banned_words(banned_words)
     inputs = prompt_inputs(
         platform,
         article=article,
@@ -192,6 +227,8 @@ def generate_draft(
         tone=tone,
         point_of_view=point_of_view,
         your_take=your_take,
+        voice_profile=voice_profile,
+        banned_words=effective_banned,
     )
     text, url_included = _prepare_text(
         platform, invoke_chain(draft_chain, inputs), source_url
@@ -199,7 +236,7 @@ def generate_draft(
     if not text:
         raise EmptyDraftError()
 
-    if len(text) > info.max_chars:
+    if len(text) > info.max_chars or find_banned_words(text, effective_banned):
         if url_included:
             text = remove_source_url(text, source_url)
             url_included = False
@@ -212,11 +249,13 @@ def generate_draft(
             tone=tone,
             point_of_view=point_of_view,
             your_take=your_take,
+            voice_profile=voice_profile,
+            banned_words=effective_banned,
         )
         if repaired:
             text = repaired
 
-    return _build_draft_info(platform, text, url_included, source_url)
+    return _build_draft_info(platform, text, url_included, source_url, effective_banned)
 
 
 def parse_batch_drafts(raw: Any, platforms: list[Platform]) -> dict[Platform, str]:
@@ -321,6 +360,8 @@ def generate_drafts_batch(
     tone: Tone | str = Tone.NEUTRAL,
     point_of_view: PointOfView | str = PointOfView.SUMMARY,
     your_take: str | None = None,
+    voice_profile: VoiceProfile | dict[str, Any] | None = None,
+    banned_words: list[str] | None = None,
     chain: Any | None = None,
     repair_chain: Any | None = None,
     settings: Settings | None = None,
@@ -334,6 +375,7 @@ def generate_drafts_batch(
     """
 
     selected = list(platforms)
+    effective_banned = _effective_banned_words(banned_words)
     main_chain = chain or build_batch_chain(selected, settings=settings)
     raw = invoke_chain(
         main_chain,
@@ -345,6 +387,8 @@ def generate_drafts_batch(
             tone=tone,
             point_of_view=point_of_view,
             your_take=your_take,
+            voice_profile=voice_profile,
+            banned_words=effective_banned,
         ),
     )
     parsed = parse_batch_drafts(raw, selected)
@@ -368,10 +412,20 @@ def generate_drafts_batch(
             continue
         entries[platform] = (text, url_included)
 
+    # One joint repair covers both over-limit drafts and banned-word hits.
+    banned_found = {
+        platform: find_banned_words(entries[platform][0], effective_banned)
+        for platform in selected
+        if platform in entries
+    }
     over_limit = [
         platform
         for platform in selected
-        if platform in entries and len(entries[platform][0]) > PLATFORM_INFO[platform].max_chars
+        if platform in entries
+        and (
+            len(entries[platform][0]) > PLATFORM_INFO[platform].max_chars
+            or banned_found[platform]
+        )
     ]
     if over_limit:
         # A source link is dropped before repair (it can be re-added by the
@@ -390,6 +444,7 @@ def generate_drafts_batch(
                     "limit": info.max_chars,
                     "target": info.target_chars[1],
                     "over_by": len(text) - info.max_chars,
+                    "banned_words": banned_found[platform],
                     "draft": text,
                 }
             )
@@ -401,7 +456,9 @@ def generate_drafts_batch(
                 {
                     "platform_ids": ", ".join(p.value for p in over_limit),
                     "drafts_json": json.dumps(repair_inputs, ensure_ascii=False),
-                    "style_block": style_block(tone, point_of_view, your_take),
+                    "style_block": style_block(
+                        tone, point_of_view, your_take, voice_profile, effective_banned
+                    ),
                 },
             )
         except PostForgeError as exc:
@@ -420,7 +477,7 @@ def generate_drafts_batch(
                         entries[platform] = (cleaned, False)
 
     result.drafts = [
-        _build_draft_info(platform, *entries[platform], source_url)
+        _build_draft_info(platform, *entries[platform], source_url, effective_banned)
         for platform in selected
         if platform in entries
     ]
@@ -436,6 +493,8 @@ def _repair_length(
     tone: Tone | str = Tone.NEUTRAL,
     point_of_view: PointOfView | str = PointOfView.SUMMARY,
     your_take: str | None = None,
+    voice_profile: VoiceProfile | dict[str, Any] | None = None,
+    banned_words: list[str] | None = None,
 ) -> str:
     """Run the single allowed shorten pass; return empty text if the model did not answer."""
 
@@ -453,7 +512,9 @@ def _repair_length(
             "limit": str(info.max_chars),
             "target": str(info.target_chars[1]),
             "draft": text,
-            "style_block": style_block(tone, point_of_view, your_take),
+            "style_block": style_block(
+                tone, point_of_view, your_take, voice_profile, banned_words
+            ),
         },
     )
     return clean_draft_text(result)

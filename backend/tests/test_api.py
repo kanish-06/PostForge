@@ -462,6 +462,55 @@ def test_generate_passes_tone_point_of_view_and_your_take_through(client: TestCl
     assert generator.calls[0]["your_take"] == "Worth sharing with my team."
 
 
+PROFILE_PAYLOAD = {
+    "tone": "Warm and direct",
+    "sentence_length": "Mostly short sentences",
+    "formatting_habits": ["Short paragraphs"],
+    "emoji_use": "Rarely, at most one",
+    "hashtag_use": "Two or three topical tags at the end",
+    "typical_openings": ["A plainspoken observation"],
+    "typical_endings": ["A short takeaway"],
+    "favoured_words": ["plainly"],
+}
+
+
+def test_generate_and_regenerate_pass_voice_profile_and_banned_words(client: TestClient) -> None:
+    batch = RecordingBatchGenerator()
+    single = RecordingGenerator()
+    with dependency_overrides(
+        {
+            routes.get_batch_draft_generator: lambda: batch,
+            routes.get_draft_generator: lambda: single,
+            routes.get_condenser: lambda: no_condense,
+        }
+    ):
+        generated = client.post(
+            "/api/generate",
+            json={
+                "article_text": ARTICLE_TEXT,
+                "platforms": ["x"],
+                "voice_profile": PROFILE_PAYLOAD,
+                "banned_words": ["delve", "robust"],
+            },
+        )
+        regenerated = client.post(
+            "/api/regenerate",
+            json={
+                "article_text": ARTICLE_TEXT,
+                "platform": "x",
+                "voice_profile": PROFILE_PAYLOAD,
+                "banned_words": ["delve"],
+            },
+        )
+
+    assert generated.status_code == 200
+    assert regenerated.status_code == 200
+    assert batch.calls[0]["voice_profile"].tone == "Warm and direct"
+    assert batch.calls[0]["banned_words"] == ["delve", "robust"]
+    assert single.calls[0]["voice_profile"].tone == "Warm and direct"
+    assert single.calls[0]["banned_words"] == ["delve"]
+
+
 def test_regenerate_passes_tone_point_of_view_and_your_take_through(client: TestClient) -> None:
     generator = RecordingGenerator()
     with dependency_overrides({routes.get_draft_generator: lambda: generator}):

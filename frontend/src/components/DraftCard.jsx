@@ -43,7 +43,13 @@ export default function DraftCard({
 
       {hashtagsInText.length > 0 && <p className="draft-hashtags">{hashtagsInText.join(' ')}</p>}
       {draft.warnings?.length > 0 && (
-        <p className="draft-warnings">{draft.warnings.join(' ')}</p>
+        <p className="draft-warnings">
+          {draft.warnings
+            .map((warning) =>
+              warning === 'BANNED_WORD_PRESENT' ? 'Contains a banned word' : warning,
+            )
+            .join(' · ')}
+        </p>
       )}
       {error && (
         <p className="draft-error" role="alert">

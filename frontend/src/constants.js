@@ -27,3 +27,20 @@ export const POINT_OF_VIEW_OPTIONS = [
 ]
 
 export const YOUR_TAKE_MAX_CHARS = 500
+
+export const DEFAULT_BANNED_WORDS = [
+  'delve',
+  'game-changer',
+  'unlock',
+  'leverage',
+  'seamless',
+  'elevate',
+  "in today's fast-paced world",
+]
+
+export const VOICE_PROFILE_STORAGE_KEY = 'postforge-voice-profile'
+export const BANNED_WORDS_STORAGE_KEY = 'postforge-banned-words'
+export const VOICE_ENABLED_STORAGE_KEY = 'postforge-voice-enabled'
+export const VOICE_SAMPLES_MIN = 1
+export const VOICE_SAMPLES_MAX = 5
+export const VOICE_SAMPLES_MAX_TOTAL_CHARS = 10_000

@@ -1,13 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import App from '../App.jsx'
-import { getHealth, getPlatforms, generatePosts, regeneratePost } from '../api.js'
+import { getHealth, getPlatforms, generatePosts, regeneratePost, createVoiceProfile } from '../api.js'
 
 vi.mock('../api.js', () => ({
   getHealth: vi.fn(),
   getPlatforms: vi.fn(),
   generatePosts: vi.fn(),
   regeneratePost: vi.fn(),
+  createVoiceProfile: vi.fn(),
 }))
 
 const PLATFORMS = [
@@ -27,6 +28,18 @@ describe('App', () => {
       errors: [],
     })
     regeneratePost.mockResolvedValue({ draft: { platform: 'x', text: 'New draft', limit: 280 } })
+    createVoiceProfile.mockResolvedValue({
+      voice_profile: {
+        tone: 'Warm and direct',
+        sentence_length: 'Mostly short sentences',
+        formatting_habits: ['Short paragraphs'],
+        emoji_use: 'Rarely, at most one',
+        hashtag_use: 'Two or three topical tags at the end',
+        typical_openings: ['A plainspoken observation'],
+        typical_endings: ['A short takeaway'],
+        favoured_words: ['plainly'],
+      },
+    })
   })
 
   it('renders the health status returned by the API', async () => {
@@ -202,6 +215,83 @@ describe('App', () => {
     expect(await screen.findByText(/Regenerate failed badly/)).toBeInTheDocument()
     expect(screen.getByLabelText(/draft for X/i)).toHaveValue('Old X draft')
     expect(screen.getByLabelText(/draft for LinkedIn/i)).toHaveValue('LinkedIn draft')
+  })
+
+  it('sends the stored voice profile and banned words, and replays them on regenerate', async () => {
+    const profile = {
+      tone: 'Warm and direct',
+      sentence_length: 'Mostly short sentences',
+      formatting_habits: ['Short paragraphs'],
+      emoji_use: 'Rarely, at most one',
+      hashtag_use: 'Two or three topical tags at the end',
+      typical_openings: ['A plainspoken observation'],
+      typical_endings: ['A short takeaway'],
+      favoured_words: ['plainly'],
+    }
+    window.localStorage.clear()
+    window.localStorage.setItem('postforge-voice-profile', JSON.stringify(profile))
+    window.localStorage.setItem('postforge-banned-words', JSON.stringify(['delve', 'robust']))
+    window.localStorage.setItem('postforge-voice-enabled', 'true')
+    getHealth.mockResolvedValue({ status: 'ok', llm_configured: true, version: '0.1.0' })
+    generatePosts.mockResolvedValue({
+      article: { text: 'Stored article text', condensed: false, warnings: [] },
+      source: { type: 'url', url: 'https://example.com/post', title: 'Post' },
+      drafts: [{ platform: 'x', text: 'Old X draft', limit: 280, hashtags: [], warnings: [] }],
+      errors: [],
+    })
+    regeneratePost.mockResolvedValue({
+      draft: { platform: 'x', text: 'New X draft', limit: 280, hashtags: [], warnings: [] },
+    })
+
+    render(<App />)
+    await screen.findByLabelText(/article url/i)
+    fireEvent.change(screen.getByLabelText(/article url/i), {
+      target: { value: 'https://example.com/post' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /generate drafts/i }))
+    await screen.findByLabelText(/draft for X/i)
+
+    expect(generatePosts).toHaveBeenCalledWith(
+      expect.objectContaining({ voice_profile: profile, banned_words: ['delve', 'robust'] }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /^regenerate$/i }))
+    expect(await screen.findByDisplayValue('New X draft')).toBeInTheDocument()
+    expect(regeneratePost).toHaveBeenCalledWith(
+      expect.objectContaining({ voice_profile: profile, banned_words: ['delve', 'robust'] }),
+    )
+  })
+
+  it('omits the voice profile when it is turned off but still sends banned words', async () => {
+    window.localStorage.clear()
+    window.localStorage.setItem(
+      'postforge-voice-profile',
+      JSON.stringify({
+        tone: 'Warm and direct',
+        sentence_length: 'Mostly short sentences',
+        formatting_habits: [],
+        emoji_use: 'Rarely',
+        hashtag_use: 'Few',
+        typical_openings: [],
+        typical_endings: [],
+        favoured_words: [],
+      }),
+    )
+    window.localStorage.setItem('postforge-banned-words', JSON.stringify(['delve']))
+    window.localStorage.setItem('postforge-voice-enabled', 'false')
+    getHealth.mockResolvedValue({ status: 'ok', llm_configured: true, version: '0.1.0' })
+
+    render(<App />)
+    await screen.findByLabelText(/article url/i)
+    fireEvent.change(screen.getByLabelText(/article url/i), {
+      target: { value: 'https://example.com/post' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /generate drafts/i }))
+    await screen.findByLabelText(/article url/i)
+
+    const payload = generatePosts.mock.calls.at(-1)[0]
+    expect(payload).not.toHaveProperty('voice_profile')
+    expect(payload.banned_words).toEqual(['delve'])
   })
 
   it('theme toggle at the top switches themes and persists the choice', async () => {

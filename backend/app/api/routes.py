@@ -26,6 +26,9 @@ from app.models.schemas import (
     RegenerateResponse,
     SourceInfo,
     SourceType,
+    VoiceProfile,
+    VoiceProfileRequest,
+    VoiceProfileResponse,
 )
 from app.services.article import condense_article, prepare_article
 from app.services.errors import BusyError, PostForgeError
@@ -33,6 +36,7 @@ from app.services.generator import BatchResult, generate_draft, generate_drafts_
 from app.services.rate_limit import LLMConcurrencyLimiter, llm_limiter
 from app.services.scraper import ScrapedPage, scrape_url
 from app.services.url_guard import validate_public_url
+from app.services.voice_profile import create_voice_profile
 from app.utils.logging import request_id_for, set_generation_context
 
 REGENERATE_TEMPERATURE = 0.9
@@ -65,6 +69,12 @@ def get_batch_draft_generator() -> Callable[..., BatchResult]:
     """Dependency seam for the one-call multi-platform generator."""
 
     return generate_drafts_batch
+
+
+def get_voice_profile_creator() -> Callable[..., VoiceProfile]:
+    """Dependency seam for the one-call voice-profile builder."""
+
+    return create_voice_profile
 
 
 def get_llm_limiter() -> LLMConcurrencyLimiter:
@@ -174,6 +184,8 @@ async def generate(
                 tone=payload.tone,
                 point_of_view=payload.point_of_view,
                 your_take=payload.your_take,
+                voice_profile=payload.voice_profile,
+                banned_words=payload.banned_words,
                 settings=settings,
             )
     except PostForgeError as exc:
@@ -204,6 +216,29 @@ async def generate(
         drafts=drafts,
         errors=errors,
     )
+
+
+@router.post("/voice-profile", response_model=VoiceProfileResponse)
+async def voice_profile(
+    payload: VoiceProfileRequest,
+    request: Request,
+    profile_creator: Callable[..., VoiceProfile] = Depends(get_voice_profile_creator),
+    limiter: Any = Depends(get_llm_limiter),
+) -> VoiceProfileResponse:
+    """Derive a compact style profile from samples in exactly one LLM call.
+
+    Samples and the resulting profile are never stored server-side.
+    """
+
+    request_id = request_id_for(request)
+    settings = get_settings()
+    async with _llm_slot(limiter, settings.llm_concurrency_timeout_seconds):
+        profile = await run_in_threadpool(
+            profile_creator,
+            payload.samples,
+            settings=settings,
+        )
+    return VoiceProfileResponse(request_id=request_id, voice_profile=profile)
 
 
 @router.post("/regenerate", response_model=RegenerateResponse)
@@ -240,6 +275,8 @@ async def regenerate(
             tone=payload.tone,
             point_of_view=payload.point_of_view,
             your_take=payload.your_take,
+            voice_profile=payload.voice_profile,
+            banned_words=payload.banned_words,
             temperature=REGENERATE_TEMPERATURE,
             settings=settings,
         )
@@ -249,6 +286,7 @@ async def regenerate(
 
 __all__ = [
     "get_batch_draft_generator",
+    "get_voice_profile_creator",
     "get_condenser",
     "get_draft_generator",
     "get_llm_limiter",

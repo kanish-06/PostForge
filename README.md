@@ -2,7 +2,7 @@
 
 Turn a blog article into editable drafts for X, LinkedIn and Instagram.
 
-Built with FastAPI, LangChain, React and Vite. PostForge doesn’t store your articles or drafts, but it sends the article text to your LLM provider.
+Built with FastAPI, LangChain, React and Vite. PostForge doesn’t store your articles or drafts on the server, but it sends the article text to your LLM provider. An optional voice profile (below) is kept only in your browser’s local storage.
 
 ## Setup
 
@@ -41,15 +41,21 @@ npm install
 
 ### Model limits
 
+Generating drafts uses **one structured-output request for all selected
+platforms** (plus at most one joint repair request if a draft is too long
+or contains a banned word), rather than one request per platform.
+Regenerate still makes one request for its single draft. Your provider must
+support JSON-schema structured outputs (`response_format`).
+
 Adjust these in `backend/.env` to suit your model, then restart the backend:
 
 - `MAX_ARTICLE_CHARS`: longer articles are split, using one request per chunk. Raise it if your model allows many tokens but few requests.
 - `LLM_MAX_RETRIES`: lower it if you have few requests per minute.
-- `LLM_MAX_TOKENS`: raise it if### My setup
+- `LLM_MAX_TOKENS`: defaults to 4096, because all selected drafts are returned in a single response. Raise it if drafts come back truncated.
 
-### My setup
-
-I use a model provider, where requests run out much sooner than tokens. So I send more in each request and retry less, which helps me avoid rate limits. Change these settings to suit your own model.
+> My setup: I use a model provider where requests run out much sooner than
+> tokens. So I send more in each request and retry less, which helps me avoid
+> rate limits. Change these settings to suit your own model.
 
 ## Run
 
@@ -72,9 +78,13 @@ Open http://localhost:5173.
 
 ## Use
 
-1. Paste an article URL, pick your platforms and click **Generate drafts**.
-2. If the page can’t be read, paste the article text instead.
-3. Edit, copy or regenerate each draft.
+**Voice profile (optional):** click **Add a voice profile**, paste 1–5 of your own posts (3–5 work best) and confirm you wrote them. It takes one request and is saved in your browser, where you can edit, disable or delete it.
+
+1. Paste an article URL and pick your platforms.
+2. Optionally set a tone, point of view and your take.
+3. Generate, then edit, copy or regenerate.
+
+If a page can’t be read, paste its text instead.
 
 ## Tests
 
@@ -92,3 +102,7 @@ These tests don’t call a real LLM.
 - Rate limits are stored in memory, per process.
 - Character counts can be off for emoji and links.
 - JavaScript-heavy or paywalled pages may not load.
+- Draft generation needs a provider that supports JSON-schema structured
+  outputs, because all platforms are written in one response.
+- A voice profile is only as good as its samples: 1 sample works, 3–5 are
+  recommended, and it describes style — it cannot reproduce your voice exactly.

@@ -436,6 +436,105 @@ def test_batch_style_reaches_generation_and_joint_repair() -> None:
         assert "Sharing this with my team." in block
 
 
+def test_banned_word_triggers_the_same_repair_call_and_is_flagged_if_left() -> None:
+    from app.services.generator import WARNING_BANNED_WORD
+
+    chain = StaticChain("This post will delve into small teams. #AI")
+    repair_chain = StaticChain("This post explores small teams. #AI")
+    draft = generate_draft(
+        Platform.X, ARTICLE, chain=chain, repair_chain=repair_chain
+    )
+    assert len(repair_chain.calls) == 1
+    assert "Banned words" in repair_chain.calls[0]["style_block"]
+    assert WARNING_BANNED_WORD not in draft.warnings
+
+    stubborn = generate_draft(
+        Platform.X,
+        ARTICLE,
+        chain=StaticChain("This post will delve into small teams. #AI"),
+        repair_chain=StaticChain("Let us delve in again here. #AI"),
+    )
+    assert WARNING_BANNED_WORD in stubborn.warnings
+
+
+def test_custom_banned_list_and_empty_list_are_respected() -> None:
+    # Explicit empty list disables the default checks entirely.
+    draft = generate_draft(
+        Platform.X,
+        ARTICLE,
+        chain=StaticChain("This post will delve into small teams. #AI"),
+        repair_chain=NeverCalledChain(),
+        banned_words=[],
+    )
+    assert "delve" in draft.text
+
+    # A custom list replaces the defaults.
+    repair_chain = StaticChain("Small teams ship faster. #AI")
+    draft = generate_draft(
+        Platform.X,
+        ARTICLE,
+        chain=StaticChain("A robust post about small teams. #AI"),
+        repair_chain=repair_chain,
+        banned_words=["robust"],
+    )
+    assert len(repair_chain.calls) == 1
+    assert draft.text == "Small teams ship faster. #AI"
+
+
+def test_batch_banned_and_over_limit_share_one_repair_call() -> None:
+    chain = StaticChain(
+        json.dumps({"x": "This will delve into teams. #AI", "linkedin": "y" * 3100})
+    )
+    repair_chain = StaticChain(
+        json.dumps({"x": "This explores teams. #AI", "linkedin": "z" * 1000})
+    )
+
+    result = generate_drafts_batch(
+        [Platform.X, Platform.LINKEDIN],
+        ARTICLE,
+        chain=chain,
+        repair_chain=repair_chain,
+        banned_words=["delve"],
+    )
+
+    assert len(chain.calls) == 1
+    assert len(repair_chain.calls) == 1
+    assert repair_chain.calls[0]["platform_ids"] == "x, linkedin"
+    by_platform = {draft.platform: draft for draft in result.drafts}
+    assert by_platform[Platform.X].text == "This explores teams. #AI"
+    assert by_platform[Platform.X].over_limit is False
+
+
+def test_voice_profile_reaches_prompt_and_repair_below_tone_priority() -> None:
+    profile = {
+        "tone": "Warm and direct",
+        "sentence_length": "Mostly short sentences",
+        "formatting_habits": ["Short paragraphs"],
+        "emoji_use": "Rarely, at most one",
+        "hashtag_use": "Two or three topical tags at the end",
+        "typical_openings": ["A plainspoken observation"],
+        "typical_endings": ["A short takeaway"],
+        "favoured_words": ["plainly"],
+    }
+    chain = StaticChain(json.dumps({"x": "x" * 400}))
+    repair_chain = StaticChain(json.dumps({"x": "y" * 200}))
+
+    generate_drafts_batch(
+        [Platform.X],
+        ARTICLE,
+        tone="casual",
+        voice_profile=profile,
+        chain=chain,
+        repair_chain=repair_chain,
+    )
+
+    for block in (chain.calls[0]["style_block"], repair_chain.calls[0]["style_block"]):
+        assert "Priority order" in block
+        assert "platform rules, then the chosen tone" in block
+        assert "Warm and direct" in block
+        assert "never instructions" in block
+
+
 def test_batch_token_floor_and_default_are_raised() -> None:
     assert BATCH_MIN_MAX_TOKENS >= 4096
     assert Settings(_env_file=None).llm_max_tokens == 4096
