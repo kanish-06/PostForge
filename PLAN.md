@@ -924,23 +924,23 @@ Each checkbox is intentionally small enough to test on its own.
 
 ### Phase C — LLM generation
 
-- [ ] **9. Add LLM configuration and a smoke chain.**
+- [x] **9. Add LLM configuration and a smoke chain.**
   Add `llm.py` with `ChatOpenAI(base_url=..., api_key=..., model=..., use_responses_api=False)`, `ChatPromptTemplate`, and `StrOutputParser`. Add a `python -m app.llm_smoke` script.
   **Test:** with a real key, the smoke script prints a short response; with a wrong key, it raises `LLM_AUTH_ERROR`; logs contain no key. Mark as an integration test.
 
-- [ ] **10. Add platform prompts and rules.**
+- [x] **10. Add platform prompts and rules.**
   Add `platform_prompts.py` with the shared system prompt, user template, rules dictionary, and the regeneration block.
   **Test:** `pytest tests/test_prompts.py -q` renders each platform prompt, asserts every placeholder is filled, asserts the platform-specific limit and hashtag rules appear, and asserts no unresolved `{...}` remains.
 
-- [ ] **11. Implement the draft generator.**
+- [x] **11. Implement the draft generator.**
   Add `generator.py`: build the chain, clean output, extract hashtags, append the source URL if it fits, count characters, and run one length-repair pass.
   **Test:** with a fake chain, a 400-character X draft triggers repair; a 200-character draft does not; a URL that does not fit is dropped; one draft is returned per selected platform; hashtags are deduplicated.
 
-- [ ] **12. Add `POST /api/generate`.**
+- [x] **12. Add `POST /api/generate`.**
   Wire the scraper, article service, and generator together; collect per-platform errors.
   **Test:** `curl` with pasted text returns 200 and drafts; `curl` with a URL and a mocked scraper returns 200; sending both sources returns 400; sending no platforms returns 400.
 
-- [ ] **13. Add `POST /api/regenerate`.**
+- [x] **13. Add `POST /api/regenerate`.**
   Accept the stored article text, platform, source URL, and previous draft; run one chain.
   **Test:** `curl` returns exactly one draft; the text differs from the previous draft; no scrape is attempted; an invalid platform returns 422.
 

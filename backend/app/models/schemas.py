@@ -4,8 +4,38 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+SOURCE_URL_ERROR = "source_url must be a normal http:// or https:// URL."
+
+
+def validated_source_url(value: str | None) -> str | None:
+    """Validate a source link syntactically without resolving or fetching it."""
+
+    if value is None:
+        return None
+
+    candidate = value.strip()
+    if not candidate:
+        raise ValueError(SOURCE_URL_ERROR)
+    if any(ord(char) < 32 or ord(char) == 127 for char in candidate) or "\\" in candidate:
+        raise ValueError(SOURCE_URL_ERROR)
+    if any(char.isspace() for char in candidate):
+        raise ValueError(SOURCE_URL_ERROR)
+
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError as exc:
+        raise ValueError(SOURCE_URL_ERROR) from exc
+
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(SOURCE_URL_ERROR)
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError(SOURCE_URL_ERROR)
+
+    return candidate
 
 
 class Platform(StrEnum):
@@ -57,7 +87,13 @@ PLATFORM_ORDER: tuple[Platform, ...] = (Platform.X, Platform.LINKEDIN, Platform.
 class GenerateRequest(BaseModel):
     url: str | None = Field(default=None, max_length=2048)
     article_text: str | None = Field(default=None, max_length=100_000)
+    source_url: str | None = Field(default=None, max_length=2048)
     platforms: list[Platform] = Field(min_length=1, max_length=3)
+
+    @field_validator("source_url")
+    @classmethod
+    def source_url_must_be_http(cls, value: str | None) -> str | None:
+        return validated_source_url(value)
 
     @field_validator("platforms")
     @classmethod
@@ -72,6 +108,8 @@ class GenerateRequest(BaseModel):
             raise ValueError("Exactly one of url or article_text is required.")
         if self.url is not None and self.article_text is not None:
             raise ValueError("Provide either url or article_text, not both.")
+        if self.url is not None and self.source_url is not None:
+            raise ValueError("source_url can only be used with article_text.")
         return self
 
 
@@ -80,6 +118,11 @@ class RegenerateRequest(BaseModel):
     platform: Platform
     source_url: str | None = Field(default=None, max_length=2048)
     previous_draft: str | None = None
+
+    @field_validator("source_url")
+    @classmethod
+    def source_url_must_be_http(cls, value: str | None) -> str | None:
+        return validated_source_url(value)
 
 
 class SourceInfo(BaseModel):

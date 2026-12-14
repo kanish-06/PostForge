@@ -113,3 +113,56 @@ class ArticleTooShortError(PostForgeError):
     status_code = 422
     code = "ARTICLE_TOO_SHORT"
     default_message = "That article is too short. Paste at least 200 characters."
+
+
+class LLMError(PostForgeError):
+    """Base class for provider failures; messages never include provider payloads."""
+
+    status_code = 502
+
+
+class LLMAuthError(LLMError):
+    code = "LLM_AUTH_ERROR"
+    default_message = (
+        "The AI provider rejected the server's credentials. "
+        "Check the backend configuration and try again."
+    )
+
+
+class LLMModelNotFoundError(LLMError):
+    code = "LLM_MODEL_NOT_FOUND"
+    default_message = (
+        "The configured AI model is not available from the provider. "
+        "Check the backend configuration."
+    )
+
+
+class LLMUpstreamError(LLMError):
+    code = "LLM_UPSTREAM_ERROR"
+    default_message = "The AI provider returned an error. Try again in a moment."
+
+
+class LLMRateLimitedError(LLMError):
+    status_code = 429
+    code = "LLM_RATE_LIMITED"
+    default_message = "The AI provider is rate-limiting us. Try again in a moment."
+
+
+class LLMTimeoutError(LLMError):
+    status_code = 504
+    code = "LLM_TIMEOUT"
+    default_message = "The AI provider took too long to respond. Try again."
+
+
+class GenerationRefusedError(PostForgeError):
+    status_code = 422
+    code = "GENERATION_REFUSED"
+    default_message = (
+        "The AI provider refused to generate this draft. Try a different excerpt."
+    )
+
+
+class EmptyDraftError(PostForgeError):
+    status_code = 502
+    code = "EMPTY_DRAFT"
+    default_message = "The AI provider returned an empty draft. Try again."
