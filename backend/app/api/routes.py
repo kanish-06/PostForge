@@ -29,7 +29,7 @@ from app.models.schemas import (
 )
 from app.services.article import condense_article, prepare_article
 from app.services.errors import BusyError, PostForgeError
-from app.services.generator import generate_draft
+from app.services.generator import BatchResult, generate_draft, generate_drafts_batch
 from app.services.rate_limit import LLMConcurrencyLimiter, llm_limiter
 from app.services.scraper import ScrapedPage, scrape_url
 from app.services.url_guard import validate_public_url
@@ -59,6 +59,12 @@ def get_condenser() -> Callable[..., str]:
 
 def get_draft_generator() -> Callable[..., DraftInfo]:
     return generate_draft
+
+
+def get_batch_draft_generator() -> Callable[..., BatchResult]:
+    """Dependency seam for the one-call multi-platform generator."""
+
+    return generate_drafts_batch
 
 
 def get_llm_limiter() -> LLMConcurrencyLimiter:
@@ -117,10 +123,10 @@ async def generate(
     url_validator: Callable[[str], str] = Depends(get_url_validator),
     scrape: Callable[..., ScrapedPage] = Depends(get_scraper),
     condense: Callable[..., str] = Depends(get_condenser),
-    draft_generator: Callable[..., DraftInfo] = Depends(get_draft_generator),
+    draft_generator: Callable[..., BatchResult] = Depends(get_batch_draft_generator),
     limiter: Any = Depends(get_llm_limiter),
 ) -> GenerateResponse:
-    """Scrape or accept article text, then generate one draft per platform."""
+    """Scrape or accept article text, then generate all selected drafts in one call."""
 
     request_id = request_id_for(request)
     settings = get_settings()
@@ -157,24 +163,27 @@ async def generate(
     errors: list[PlatformErrorInfo] = []
     failures: list[PostForgeError] = []
 
-    for platform in payload.platforms:
-        try:
-            async with _llm_slot(limiter, settings.llm_concurrency_timeout_seconds):
-                draft = await run_in_threadpool(
-                    draft_generator,
-                    platform,
-                    document.text,
-                    title=document.title,
-                    source_url=document.source_url,
-                    settings=settings,
-                )
-        except PostForgeError as exc:
-            errors.append(
-                PlatformErrorInfo(platform=platform, code=exc.code, message=exc.message)
+    try:
+        async with _llm_slot(limiter, settings.llm_concurrency_timeout_seconds):
+            batch = await run_in_threadpool(
+                draft_generator,
+                payload.platforms,
+                document.text,
+                title=document.title,
+                source_url=document.source_url,
+                settings=settings,
             )
-            failures.append(exc)
-        else:
-            drafts.append(draft)
+    except PostForgeError as exc:
+        # Whole-call failure (or busy queue): every selected platform failed.
+        errors = [
+            PlatformErrorInfo(platform=platform, code=exc.code, message=exc.message)
+            for platform in payload.platforms
+        ]
+        failures = [exc]
+    else:
+        drafts = list(batch.drafts)
+        errors = list(batch.errors)
+        failures = list(batch.failures)
 
     if not drafts and failures:
         raise failures[0]
@@ -233,6 +242,7 @@ async def regenerate(
 
 
 __all__ = [
+    "get_batch_draft_generator",
     "get_condenser",
     "get_draft_generator",
     "get_llm_limiter",

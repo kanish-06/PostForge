@@ -55,7 +55,7 @@ class RaisingGenerator:
     def __init__(self, exc: Exception) -> None:
         self.exc = exc
 
-    def __call__(self, platform: Any, article: str, **kwargs: Any) -> None:
+    def __call__(self, platforms: Any, article: str, **kwargs: Any) -> None:
         raise self.exc
 
 
@@ -111,7 +111,7 @@ def test_llm_rate_limit_returns_429() -> None:
     with TestClient(app) as client:
         with dependency_overrides(
             {
-                routes.get_draft_generator: lambda: RaisingGenerator(LLMRateLimitedError()),
+                routes.get_batch_draft_generator: lambda: RaisingGenerator(LLMRateLimitedError()),
                 routes.get_condenser: lambda: no_condense,
             }
         ):
@@ -127,7 +127,7 @@ def test_llm_auth_error_returns_502_without_provider_details() -> None:
     with TestClient(app) as client:
         with dependency_overrides(
             {
-                routes.get_draft_generator: lambda: RaisingGenerator(LLMAuthError()),
+                routes.get_batch_draft_generator: lambda: RaisingGenerator(LLMAuthError()),
                 routes.get_condenser: lambda: no_condense,
             }
         ):
@@ -143,7 +143,7 @@ def test_llm_timeout_returns_504() -> None:
     with TestClient(app) as client:
         with dependency_overrides(
             {
-                routes.get_draft_generator: lambda: RaisingGenerator(LLMTimeoutError()),
+                routes.get_batch_draft_generator: lambda: RaisingGenerator(LLMTimeoutError()),
                 routes.get_condenser: lambda: no_condense,
             }
         ):
@@ -160,7 +160,7 @@ def test_unexpected_error_returns_generic_500_and_keeps_request_id() -> None:
     with TestClient(app, raise_server_exceptions=False) as client:
         with dependency_overrides(
             {
-                routes.get_draft_generator: lambda: RaisingGenerator(leaky_error),
+                routes.get_batch_draft_generator: lambda: RaisingGenerator(leaky_error),
                 routes.get_condenser: lambda: no_condense,
             }
         ):

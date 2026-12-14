@@ -55,3 +55,23 @@ def build_length_repair_prompt() -> ChatPromptTemplate:
     """Return the prompt that shortens an over-limit draft exactly once."""
 
     return ChatPromptTemplate.from_messages([("human", LENGTH_REPAIR_PROMPT)])
+
+
+BATCH_LENGTH_REPAIR_PROMPT = """Each draft in the JSON list below is over its platform limit.
+Rewrite every draft to be at most its stated target length. Keep the main
+idea and the most useful hashtags. Drop details first, then hashtags if
+needed. Do not add new facts.
+
+Return a JSON object with exactly the keys {platform_ids}; each value is the
+shortened post for that platform, with no markdown fences, labels, or URLs.
+
+<drafts>
+{drafts_json}
+</drafts>
+"""
+
+
+def build_batch_length_repair_prompt() -> ChatPromptTemplate:
+    """Return the prompt that shortens all over-limit drafts in one call."""
+
+    return ChatPromptTemplate.from_messages([("human", BATCH_LENGTH_REPAIR_PROMPT)])

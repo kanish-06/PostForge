@@ -19,8 +19,9 @@ from fastapi.testclient import TestClient
 
 from app.api import routes
 from app.main import app
-from app.models.schemas import PLATFORM_INFO, DraftInfo, Platform
+from app.models.schemas import PLATFORM_INFO, DraftInfo, Platform, PlatformErrorInfo
 from app.services.errors import BusyError, LLMRateLimitedError
+from app.services.generator import BatchResult
 from app.services.rate_limit import LLMConcurrencyLimiter
 
 ARTICLE_TEXT = (
@@ -65,6 +66,21 @@ class FlakyGenerator:
         return make_draft(platform)
 
 
+class BatchFlakyGenerator:
+    """Batch version: X fails per-platform, other platforms succeed."""
+
+    def __call__(self, platforms: Any, article: str, **kwargs: Any) -> BatchResult:
+        drafts, errors, failures = [], [], []
+        for platform in platforms:
+            if platform == Platform.X:
+                exc = LLMRateLimitedError()
+                errors.append(PlatformErrorInfo(platform=platform, code=exc.code, message=exc.message))
+                failures.append(exc)
+            else:
+                drafts.append(make_draft(platform))
+        return BatchResult(drafts=drafts, errors=errors, failures=failures)
+
+
 def exhausted_limiter() -> LLMConcurrencyLimiter:
     # No slots and a short queue wait: acquisition must time out quickly.
     return LLMConcurrencyLimiter(limit=0, acquire_timeout=0.05)
@@ -99,7 +115,7 @@ def test_generate_returns_busy_503_when_llm_slots_exhausted(
     started = time.perf_counter()
     with dependency_overrides(
         {
-            routes.get_draft_generator: lambda: FlakyGenerator(),
+            routes.get_batch_draft_generator: lambda: BatchFlakyGenerator(),
             routes.get_condenser: lambda: no_condense,
             routes.get_llm_limiter: exhausted_limiter,
         }
@@ -137,22 +153,24 @@ def test_regenerate_returns_busy_503_when_llm_slots_exhausted(
 
 
 def test_slot_is_released_when_a_platform_fails(client: TestClient) -> None:
-    # Limit 1: if the slot leaked after X failed, LinkedIn would time out
-    # with BUSY instead of succeeding as a partial success.
+    # Limit 1 with one slot held per batch call: if the slot leaked after a
+    # per-platform failure inside the batch, the next request would time
+    # out with BUSY instead of succeeding as a partial success again.
     limiter = LLMConcurrencyLimiter(limit=1, acquire_timeout=0.5)
     with dependency_overrides(
         {
-            routes.get_draft_generator: lambda: FlakyGenerator(),
+            routes.get_batch_draft_generator: lambda: BatchFlakyGenerator(),
             routes.get_condenser: lambda: no_condense,
             routes.get_llm_limiter: lambda: limiter,
         }
     ):
-        response = client.post(
-            "/api/generate",
-            json={"article_text": ARTICLE_TEXT, "platforms": ["x", "linkedin"]},
-        )
+        for _ in range(2):
+            response = client.post(
+                "/api/generate",
+                json={"article_text": ARTICLE_TEXT, "platforms": ["x", "linkedin"]},
+            )
+            assert response.status_code == 200
 
-    assert response.status_code == 200
     body = response.json()
     assert [draft["platform"] for draft in body["drafts"]] == ["linkedin"]
     assert body["errors"][0]["code"] == "LLM_RATE_LIMITED"

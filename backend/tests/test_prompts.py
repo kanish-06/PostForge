@@ -12,6 +12,8 @@ from app.prompts.platform_prompts import (
     PLATFORM_LABELS,
     PLATFORM_RULES,
     SYSTEM_PROMPT,
+    batch_prompt_inputs,
+    build_batch_prompt,
     prompt_inputs,
     render_platform_messages,
 )
@@ -95,6 +97,20 @@ def test_article_cannot_close_its_delimiter_or_add_placeholders() -> None:
     assert text.count(f"</{boundary}>") == 1
     assert text.count("{platform_rules}") == 1  # hostile text stays literal data
     assert PLATFORM_RULES[Platform.X] in text
+
+
+def test_batch_prompt_contains_every_selected_platforms_rules() -> None:
+    platforms = [Platform.X, Platform.INSTAGRAM]
+    inputs = batch_prompt_inputs(platforms, article=ARTICLE, title=TITLE, source_url=SOURCE_URL)
+    messages = build_batch_prompt(platforms).format_messages(**inputs)
+    rendered = "\n".join(str(message.content) for message in messages)
+
+    for platform in platforms:
+        assert PLATFORM_RULES[platform] in rendered
+        assert platform.value in rendered
+    assert "linkedin" not in inputs["requested_platforms"]
+    assert ARTICLE in rendered
+    assert PLACEHOLDER_RE.search(rendered) is None
 
 
 def test_regeneration_block_appears_only_with_a_previous_draft() -> None:

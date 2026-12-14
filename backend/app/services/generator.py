@@ -2,14 +2,28 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import dataclass, field
 from typing import Any
 
-from app.config import Settings
-from app.models.schemas import PLATFORM_INFO, DraftInfo, Platform
-from app.prompts.condense_prompt import build_length_repair_prompt
-from app.prompts.platform_prompts import PLATFORM_LABELS, build_platform_prompt, prompt_inputs
-from app.services.errors import EmptyDraftError
-from app.services.llm import build_chain, invoke_chain
+from langchain_core.output_parsers import JsonOutputParser
+from pydantic import BaseModel
+
+from app.config import Settings, get_settings
+from app.models.schemas import PLATFORM_INFO, DraftInfo, Platform, PlatformErrorInfo
+from app.prompts.condense_prompt import (
+    build_batch_length_repair_prompt,
+    build_length_repair_prompt,
+)
+from app.prompts.platform_prompts import (
+    PLATFORM_LABELS,
+    batch_prompt_inputs,
+    build_batch_prompt,
+    build_platform_prompt,
+    prompt_inputs,
+)
+from app.services.errors import EmptyDraftError, PostForgeError
+from app.services.llm import build_chain, build_chat_model, invoke_chain
 from app.utils.text import (
     extract_hashtags,
     normalize_draft_whitespace,
@@ -24,6 +38,26 @@ X_SAFETY_BUFFER = 20
 URL_SEPARATOR = "\n\n"
 WARNING_HASHTAG_COUNT = "HASHTAG_COUNT_OUT_OF_RANGE"
 WARNING_OVER_LIMIT = "OVER_LIMIT"
+# One batch call must fit every selected draft in a single response, so its
+# output cap has a floor well above the single-draft default.
+BATCH_MIN_MAX_TOKENS = 4096
+
+
+class BatchDrafts(BaseModel):
+    """Structured-output schema: one optional post text per platform."""
+
+    x: str | None = None
+    linkedin: str | None = None
+    instagram: str | None = None
+
+
+@dataclass
+class BatchResult:
+    """Outcome of one batch generation: drafts plus per-platform failures."""
+
+    drafts: list[DraftInfo] = field(default_factory=list)
+    errors: list[PlatformErrorInfo] = field(default_factory=list)
+    failures: list[PostForgeError] = field(default_factory=list)
 
 
 def clean_draft_text(raw: Any) -> str:
@@ -77,6 +111,42 @@ def remove_source_url(text: str, source_url: str | None) -> str:
     return text
 
 
+def _prepare_text(platform: Platform, raw: Any, source_url: str | None) -> tuple[str, bool]:
+    """Clean one raw post and append the source link if it fits."""
+
+    text = clean_draft_text(raw)
+    if not text:
+        return "", False
+    return append_source_url(platform, text, source_url)
+
+
+def _build_draft_info(platform: Platform, text: str, url_included: bool, source_url: str | None) -> DraftInfo:
+    """Count, flag over-limit text, and extract hashtags (from the text itself)."""
+
+    info = PLATFORM_INFO[platform]
+    warnings: list[str] = []
+    over_limit = len(text) > info.max_chars
+    if over_limit:
+        warnings.append(WARNING_OVER_LIMIT)
+
+    hashtag_source = remove_source_url(text, source_url) if url_included else text
+    hashtags = extract_hashtags(hashtag_source)
+    low, high = info.hashtags
+    if not low <= len(hashtags) <= high:
+        warnings.append(WARNING_HASHTAG_COUNT)
+
+    return DraftInfo(
+        platform=platform,
+        text=text,
+        char_count=len(text),
+        limit=info.max_chars,
+        over_limit=over_limit,
+        hashtags=hashtags,
+        source_url_included=url_included,
+        warnings=warnings,
+    )
+
+
 def generate_draft(
     platform: Platform,
     article: str,
@@ -109,12 +179,11 @@ def generate_draft(
         source_url=source_url,
         previous_draft=previous_draft,
     )
-    text = clean_draft_text(invoke_chain(draft_chain, inputs))
+    text, url_included = _prepare_text(
+        platform, invoke_chain(draft_chain, inputs), source_url
+    )
     if not text:
         raise EmptyDraftError()
-
-    text, url_included = append_source_url(platform, text, source_url)
-    warnings: list[str] = []
 
     if len(text) > info.max_chars:
         if url_included:
@@ -130,26 +199,203 @@ def generate_draft(
         if repaired:
             text = repaired
 
-    over_limit = len(text) > info.max_chars
-    if over_limit:
-        warnings.append(WARNING_OVER_LIMIT)
+    return _build_draft_info(platform, text, url_included, source_url)
 
-    hashtag_source = remove_source_url(text, source_url) if url_included else text
-    hashtags = extract_hashtags(hashtag_source)
-    low, high = info.hashtags
-    if not low <= len(hashtags) <= high:
-        warnings.append(WARNING_HASHTAG_COUNT)
 
-    return DraftInfo(
-        platform=platform,
-        text=text,
-        char_count=len(text),
-        limit=info.max_chars,
-        over_limit=over_limit,
-        hashtags=hashtags,
-        source_url_included=url_included,
-        warnings=warnings,
+def parse_batch_drafts(raw: Any, platforms: list[Platform]) -> dict[Platform, str]:
+    """Parse structured batch output into ``{platform: raw text}``.
+
+    Accepts a ``BatchDrafts`` instance, a mapping, or a JSON string (possibly
+    fenced). Raises ``EmptyDraftError`` when the output cannot be understood
+    at all; platforms absent from a well-formed response are simply missing
+    from the result so the caller can report them per platform.
+    """
+
+    data: Any = raw
+    if isinstance(data, BaseModel):
+        data = data.model_dump()
+    if isinstance(data, str):
+        text = strip_code_fences(data.strip())
+        try:
+            data = json.loads(text)
+        except (json.JSONDecodeError, ValueError):
+            start, end = text.find("{"), text.rfind("}")
+            if start == -1 or end <= start:
+                raise EmptyDraftError() from None
+            try:
+                data = json.loads(text[start : end + 1])
+            except (json.JSONDecodeError, ValueError):
+                raise EmptyDraftError() from None
+    if not isinstance(data, dict):
+        raise EmptyDraftError()
+
+    parsed_urls = BatchDrafts.model_validate(data)
+    result: dict[Platform, str] = {}
+    for platform in platforms:
+        value = getattr(parsed_urls, platform.value)
+        if isinstance(value, str) and value.strip():
+            result[platform] = value
+    return result
+
+
+def _structured_batch_chain(prompt: Any, *, model: Any, settings: Settings | None, temperature: float | None) -> Any:
+    """Build ``prompt | structured model`` with a JSON-parser fallback.
+
+    Production models get native JSON-schema structured output. Models that
+    do not implement it (including test fakes) fall back to parsing the JSON
+    text with the same ``BatchDrafts`` validation in ``parse_batch_drafts``.
+    """
+
+    if model is None:
+        resolved = settings or get_settings()
+        chat_model = build_chat_model(
+            settings=resolved,
+            temperature=temperature,
+            max_tokens=max(resolved.llm_max_tokens, BATCH_MIN_MAX_TOKENS),
+        )
+    else:
+        chat_model = model
+
+    structured = None
+    with_structured_output = getattr(chat_model, "with_structured_output", None)
+    if with_structured_output is not None:
+        try:
+            structured = with_structured_output(BatchDrafts, method="json_schema")
+        except Exception:  # noqa: BLE001 - fall back to JSON text parsing
+            structured = None
+    if structured is not None:
+        return prompt | structured
+    return prompt | chat_model | JsonOutputParser()
+
+
+def build_batch_chain(
+    platforms: list[Platform],
+    *,
+    model: Any | None = None,
+    settings: Settings | None = None,
+    temperature: float | None = None,
+) -> Any:
+    """Build the one-call chain that drafts every selected platform."""
+
+    return _structured_batch_chain(
+        build_batch_prompt(platforms), model=model, settings=settings, temperature=temperature
     )
+
+
+def build_batch_repair_chain(
+    *,
+    model: Any | None = None,
+    settings: Settings | None = None,
+    temperature: float | None = 0.3,
+) -> Any:
+    """Build the one-call chain that shortens every over-limit draft together."""
+
+    return _structured_batch_chain(
+        build_batch_length_repair_prompt(), model=model, settings=settings, temperature=temperature
+    )
+
+
+def generate_drafts_batch(
+    platforms: list[Platform],
+    article: str,
+    *,
+    title: str = "",
+    source_url: str | None = None,
+    chain: Any | None = None,
+    repair_chain: Any | None = None,
+    settings: Settings | None = None,
+) -> BatchResult:
+    """Generate all selected platforms in one structured call.
+
+    Lengths are checked in code; any over-limit drafts are repaired together
+    in a single second call. A platform missing (or empty) in the response
+    becomes a per-platform ``EMPTY_DRAFT`` error instead of failing the rest.
+    ``chain``/``repair_chain`` are injected in tests (already-built runnables).
+    """
+
+    selected = list(platforms)
+    main_chain = chain or build_batch_chain(selected, settings=settings)
+    raw = invoke_chain(
+        main_chain,
+        batch_prompt_inputs(selected, article=article, title=title, source_url=source_url),
+    )
+    parsed = parse_batch_drafts(raw, selected)
+
+    result = BatchResult()
+    entries: dict[Platform, tuple[str, bool]] = {}
+
+    def record_error(platform: Platform, exc: PostForgeError) -> None:
+        result.errors.append(
+            PlatformErrorInfo(platform=platform, code=exc.code, message=exc.message)
+        )
+        result.failures.append(exc)
+
+    for platform in selected:
+        if platform not in parsed:
+            record_error(platform, EmptyDraftError())
+            continue
+        text, url_included = _prepare_text(platform, parsed[platform], source_url)
+        if not text:
+            record_error(platform, EmptyDraftError())
+            continue
+        entries[platform] = (text, url_included)
+
+    over_limit = [
+        platform
+        for platform in selected
+        if platform in entries and len(entries[platform][0]) > PLATFORM_INFO[platform].max_chars
+    ]
+    if over_limit:
+        # A source link is dropped before repair (it can be re-added by the
+        # caller later in spirit), matching the single-draft path.
+        repair_inputs = []
+        for platform in over_limit:
+            text, url_included = entries[platform]
+            if url_included:
+                text = remove_source_url(text, source_url)
+                entries[platform] = (text, False)
+            info = PLATFORM_INFO[platform]
+            repair_inputs.append(
+                {
+                    "platform": platform.value,
+                    "label": PLATFORM_LABELS[platform],
+                    "limit": info.max_chars,
+                    "target": info.target_chars[1],
+                    "over_by": len(text) - info.max_chars,
+                    "draft": text,
+                }
+            )
+
+        repair = repair_chain or build_batch_repair_chain(settings=settings)
+        try:
+            repaired_raw = invoke_chain(
+                repair,
+                {
+                    "platform_ids": ", ".join(p.value for p in over_limit),
+                    "drafts_json": json.dumps(repair_inputs, ensure_ascii=False),
+                },
+            )
+        except PostForgeError as exc:
+            for platform in over_limit:
+                entries.pop(platform, None)
+                record_error(platform, exc)
+        else:
+            try:
+                repaired = parse_batch_drafts(repaired_raw, over_limit)
+            except EmptyDraftError:
+                repaired = {}
+            for platform in over_limit:
+                if platform in repaired:
+                    cleaned = clean_draft_text(repaired[platform])
+                    if cleaned:
+                        entries[platform] = (cleaned, False)
+
+    result.drafts = [
+        _build_draft_info(platform, *entries[platform], source_url)
+        for platform in selected
+        if platform in entries
+    ]
+    return result
 
 
 def _repair_length(

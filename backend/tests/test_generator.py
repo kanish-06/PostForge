@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
 
+from app.config import Settings
 from app.models.schemas import Platform
-from app.services.errors import EmptyDraftError
+from app.services.errors import EmptyDraftError, LLMRateLimitedError
 from app.services.generator import (
+    BATCH_MIN_MAX_TOKENS,
     WARNING_HASHTAG_COUNT,
     WARNING_OVER_LIMIT,
     clean_draft_text,
     generate_draft,
+    generate_drafts_batch,
 )
 
 ARTICLE = (
@@ -204,3 +208,191 @@ def test_previous_draft_is_passed_into_the_prompt() -> None:
     assert "fresh alternative" in inputs["previous_draft_block"]
     assert previous in inputs["previous_draft_block"]
     assert draft.platform is Platform.LINKEDIN
+
+
+class RaisingChain:
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+        self.calls: list[dict[str, Any]] = []
+
+    def invoke(self, inputs: dict[str, Any]) -> str:
+        self.calls.append(inputs)
+        raise self.exc
+
+
+def test_batch_generates_all_platforms_in_one_call() -> None:
+    chain = StaticChain(
+        json.dumps(
+            {
+                "x": "Small teams ship faster. #Product",
+                "linkedin": "A practical LinkedIn post about small teams. #Product #Teams #Work",
+            }
+        )
+    )
+
+    result = generate_drafts_batch(
+        [Platform.X, Platform.LINKEDIN],
+        ARTICLE,
+        chain=chain,
+        repair_chain=NeverCalledChain(),
+    )
+
+    assert len(chain.calls) == 1
+    assert [draft.platform for draft in result.drafts] == [Platform.X, Platform.LINKEDIN]
+    assert result.drafts[0].limit == 280
+    assert result.drafts[1].limit == 3000
+    assert result.errors == []
+    # Both platforms' own rules ride in the single prompt.
+    block = chain.calls[0]["platforms_block"]
+    assert "280 characters" in block
+    assert "3,000 characters" in block
+    assert chain.calls[0]["requested_platforms"] == "x, linkedin"
+
+
+def test_batch_missing_platform_is_a_per_platform_error() -> None:
+    chain = StaticChain({"x": "Small teams ship faster. #Product"})
+
+    result = generate_drafts_batch(
+        [Platform.X, Platform.INSTAGRAM],
+        ARTICLE,
+        chain=chain,
+        repair_chain=NeverCalledChain(),
+    )
+
+    assert [draft.platform for draft in result.drafts] == [Platform.X]
+    assert len(result.errors) == 1
+    assert result.errors[0].platform is Platform.INSTAGRAM
+    assert result.errors[0].code == "EMPTY_DRAFT"
+    assert isinstance(result.failures[0], EmptyDraftError)
+
+
+def test_batch_empty_value_counts_as_missing() -> None:
+    chain = StaticChain({"x": "  ", "linkedin": "A practical post. #Product #Teams #Work"})
+
+    result = generate_drafts_batch(
+        [Platform.X, Platform.LINKEDIN],
+        ARTICLE,
+        chain=chain,
+        repair_chain=NeverCalledChain(),
+    )
+
+    assert [draft.platform for draft in result.drafts] == [Platform.LINKEDIN]
+    assert result.errors[0].platform is Platform.X
+
+
+def test_batch_over_limit_drafts_are_repaired_together_in_one_call() -> None:
+    chain = StaticChain(
+        json.dumps({"x": "x" * 400, "linkedin": "y" * 3100, "instagram": "A fitting caption. #Product #Teams #Work #Life #Build"})
+    )
+    repair_chain = StaticChain(json.dumps({"x": "a" * 200, "linkedin": "b" * 1000}))
+
+    result = generate_drafts_batch(
+        [Platform.X, Platform.LINKEDIN, Platform.INSTAGRAM],
+        ARTICLE,
+        chain=chain,
+        repair_chain=repair_chain,
+    )
+
+    assert len(chain.calls) == 1
+    assert len(repair_chain.calls) == 1
+    repaired_ids = repair_chain.calls[0]["platform_ids"]
+    assert repaired_ids == "x, linkedin"
+    drafts_by_platform = {draft.platform: draft for draft in result.drafts}
+    assert drafts_by_platform[Platform.X].text == "a" * 200
+    assert drafts_by_platform[Platform.X].over_limit is False
+    assert drafts_by_platform[Platform.LINKEDIN].text == "b" * 1000
+    assert drafts_by_platform[Platform.LINKEDIN].over_limit is False
+    assert drafts_by_platform[Platform.INSTAGRAM].text.startswith("A fitting caption")
+
+
+def test_batch_repair_still_too_long_is_flagged_not_truncated() -> None:
+    chain = StaticChain(json.dumps({"x": "x" * 400}))
+    repair_chain = StaticChain(json.dumps({"x": "y" * 300}))
+
+    result = generate_drafts_batch(
+        [Platform.X], ARTICLE, chain=chain, repair_chain=repair_chain
+    )
+
+    assert len(repair_chain.calls) == 1
+    assert result.drafts[0].over_limit is True
+    assert WARNING_OVER_LIMIT in result.drafts[0].warnings
+
+
+def test_batch_repair_missing_platform_keeps_the_over_limit_draft() -> None:
+    chain = StaticChain(json.dumps({"x": "x" * 400}))
+    repair_chain = StaticChain(json.dumps({}))
+
+    result = generate_drafts_batch(
+        [Platform.X], ARTICLE, chain=chain, repair_chain=repair_chain
+    )
+
+    assert result.drafts[0].char_count == 400
+    assert result.drafts[0].over_limit is True
+    assert result.errors == []
+
+
+def test_batch_source_url_rules_apply_per_platform() -> None:
+    chain = StaticChain(
+        json.dumps(
+            {
+                "linkedin": "A practical post. #Product #Teams #Work",
+                "instagram": "A warm caption. #Product #Teams #Work #Life #Build",
+            }
+        )
+    )
+
+    result = generate_drafts_batch(
+        [Platform.LINKEDIN, Platform.INSTAGRAM],
+        ARTICLE,
+        source_url=SOURCE_URL,
+        chain=chain,
+        repair_chain=NeverCalledChain(),
+    )
+
+    by_platform = {draft.platform: draft for draft in result.drafts}
+    assert by_platform[Platform.LINKEDIN].source_url_included is True
+    assert by_platform[Platform.INSTAGRAM].source_url_included is False
+    assert SOURCE_URL not in by_platform[Platform.INSTAGRAM].text
+
+
+def test_batch_malformed_output_raises_empty_draft() -> None:
+    with pytest.raises(EmptyDraftError):
+        generate_drafts_batch(
+            [Platform.X], ARTICLE, chain=StaticChain("not json at all")
+        )
+
+
+def test_batch_provider_failure_propagates() -> None:
+    with pytest.raises(LLMRateLimitedError):
+        generate_drafts_batch(
+            [Platform.X, Platform.LINKEDIN],
+            ARTICLE,
+            chain=RaisingChain(LLMRateLimitedError()),
+        )
+
+
+def test_batch_runs_through_a_real_chain_with_a_fake_model() -> None:
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    from app.services.generator import build_batch_chain
+
+    chain = build_batch_chain(
+        [Platform.X, Platform.LINKEDIN],
+        model=FakeListChatModel(
+            responses=[json.dumps({"x": "Ship fast. #AI", "linkedin": "A practical post. #AI #Teams #Work"})]
+        ),
+    )
+    result = generate_drafts_batch(
+        [Platform.X, Platform.LINKEDIN],
+        ARTICLE,
+        chain=chain,
+        repair_chain=NeverCalledChain(),
+    )
+
+    assert [draft.platform for draft in result.drafts] == [Platform.X, Platform.LINKEDIN]
+    assert result.drafts[0].text == "Ship fast. #AI"
+
+
+def test_batch_token_floor_and_default_are_raised() -> None:
+    assert BATCH_MIN_MAX_TOKENS >= 4096
+    assert Settings(_env_file=None).llm_max_tokens == 4096

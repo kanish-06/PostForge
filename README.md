@@ -39,6 +39,18 @@ cd frontend
 npm install
 ```
 
+### Model limits
+
+Adjust these in `backend/.env` to suit your model, then restart the backend:
+
+- `MAX_ARTICLE_CHARS`: longer articles are split, using one request per chunk. Raise it if your model allows many tokens but few requests.
+- `LLM_MAX_RETRIES`: lower it if you have few requests per minute.
+- `LLM_MAX_TOKENS`: raise it if### My setup
+
+### My setup
+
+I use a model provider, where requests run out much sooner than tokens. So I send more in each request and retry less, which helps me avoid rate limits. Change these settings to suit your own model.
+
 ## Run
 
 Terminal 1:

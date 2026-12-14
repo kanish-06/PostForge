@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+import json
 from functools import partial
 from typing import Any
 
@@ -12,9 +13,9 @@ from fastapi.testclient import TestClient
 
 from app.api import routes
 from app.main import app
-from app.models.schemas import PLATFORM_INFO, DraftInfo, Platform
+from app.models.schemas import PLATFORM_INFO, DraftInfo, Platform, PlatformErrorInfo
 from app.services.errors import LLMRateLimitedError
-from app.services.generator import generate_draft
+from app.services.generator import BatchResult, generate_drafts_batch
 from app.services.scraper import ScrapedPage
 
 ARTICLE_TEXT = (
@@ -58,6 +59,26 @@ class RecordingGenerator:
         if platform in self.fail_platforms:
             raise LLMRateLimitedError()
         return make_draft(platform, f"{platform.value.title()} draft. #Product")
+
+
+class RecordingBatchGenerator:
+    """Fake one-call batch generator: fails chosen platforms, succeeds others."""
+
+    def __init__(self, fail_platforms: set[Platform] | None = None) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.fail_platforms = fail_platforms or set()
+
+    def __call__(self, platforms: Any, article: str, **kwargs: Any) -> BatchResult:
+        self.calls.append({"platforms": list(platforms), "article": article, **kwargs})
+        drafts, errors, failures = [], [], []
+        for platform in platforms:
+            if platform in self.fail_platforms:
+                exc = LLMRateLimitedError()
+                errors.append(PlatformErrorInfo(platform=platform, code=exc.code, message=exc.message))
+                failures.append(exc)
+            else:
+                drafts.append(make_draft(platform, f"{platform.value.title()} draft. #Product"))
+        return BatchResult(drafts=drafts, errors=errors, failures=failures)
 
 
 class RecordingScraper:
@@ -145,10 +166,10 @@ def test_openapi_exposes_contracts(client: TestClient) -> None:
 def test_generate_with_pasted_text_returns_one_draft_per_platform(
     client: TestClient,
 ) -> None:
-    generator = RecordingGenerator()
+    generator = RecordingBatchGenerator()
     with dependency_overrides(
         {
-            routes.get_draft_generator: lambda: generator,
+            routes.get_batch_draft_generator: lambda: generator,
             routes.get_condenser: lambda: no_condense,
         }
     ):
@@ -165,7 +186,8 @@ def test_generate_with_pasted_text_returns_one_draft_per_platform(
     assert body["article"]["char_count"] == len(body["article"]["text"])
     assert [draft["platform"] for draft in body["drafts"]] == ["x", "linkedin"]
     assert body["errors"] == []
-    assert [call["platform"] for call in generator.calls] == [Platform.X, Platform.LINKEDIN]
+    assert len(generator.calls) == 1  # one batch call for all platforms
+    assert generator.calls[0]["platforms"] == [Platform.X, Platform.LINKEDIN]
     assert generator.calls[0]["article"] == body["article"]["text"]
 
 
@@ -174,12 +196,14 @@ def test_generate_with_pasted_text_and_source_url_links_without_fetching(
 ) -> None:
     scraper = RecordingScraper()
     generator = partial(
-        generate_draft,
-        chain=FakeChain("A short draft for pasted text. #Product #Teams #Work"),
+        generate_drafts_batch,
+        chain=FakeChain(
+            json.dumps({"linkedin": "A short draft for pasted text. #Product #Teams #Work"})
+        ),
     )
     with dependency_overrides(
         {
-            routes.get_draft_generator: lambda: generator,
+            routes.get_batch_draft_generator: lambda: generator,
             routes.get_condenser: lambda: no_condense,
             routes.get_scraper: lambda: scraper,
             routes.get_url_validator: lambda: explode,
@@ -282,10 +306,10 @@ def test_generate_condenses_a_long_article_before_generating(
         condense_calls.append(text)
         return "Short factual notes from the long article. " * 10
 
-    generator = RecordingGenerator()
+    generator = RecordingBatchGenerator()
     with dependency_overrides(
         {
-            routes.get_draft_generator: lambda: generator,
+            routes.get_batch_draft_generator: lambda: generator,
             routes.get_condenser: lambda: fake_condense,
         }
     ):
@@ -304,13 +328,13 @@ def test_generate_condenses_a_long_article_before_generating(
 
 
 def test_generate_with_url_uses_the_mocked_scraper(client: TestClient) -> None:
-    generator = RecordingGenerator()
+    generator = RecordingBatchGenerator()
     scraper = RecordingScraper()
     with dependency_overrides(
         {
             routes.get_url_validator: lambda: echo_url,
             routes.get_scraper: lambda: scraper,
-            routes.get_draft_generator: lambda: generator,
+            routes.get_batch_draft_generator: lambda: generator,
             routes.get_condenser: lambda: no_condense,
         }
     ):
@@ -361,10 +385,10 @@ def test_generate_without_platforms_returns_400(client: TestClient) -> None:
 def test_generate_returns_partial_success_with_a_platform_error(
     client: TestClient,
 ) -> None:
-    generator = RecordingGenerator(fail_platforms={Platform.INSTAGRAM})
+    generator = RecordingBatchGenerator(fail_platforms={Platform.INSTAGRAM})
     with dependency_overrides(
         {
-            routes.get_draft_generator: lambda: generator,
+            routes.get_batch_draft_generator: lambda: generator,
             routes.get_condenser: lambda: no_condense,
         }
     ):
@@ -385,10 +409,10 @@ def test_generate_returns_partial_success_with_a_platform_error(
 def test_generate_with_all_platforms_failing_returns_the_first_error(
     client: TestClient,
 ) -> None:
-    generator = RecordingGenerator(fail_platforms={Platform.X, Platform.LINKEDIN})
+    generator = RecordingBatchGenerator(fail_platforms={Platform.X, Platform.LINKEDIN})
     with dependency_overrides(
         {
-            routes.get_draft_generator: lambda: generator,
+            routes.get_batch_draft_generator: lambda: generator,
             routes.get_condenser: lambda: no_condense,
         }
     ):

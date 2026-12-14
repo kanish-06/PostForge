@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.api import routes
 from app.main import app
 from app.models.schemas import PLATFORM_INFO, DraftInfo, Platform
+from app.services.generator import BatchResult
 from app.services.rate_limit import RateLimiter, rate_limiter
 
 ARTICLE_TEXT = (
@@ -43,6 +44,10 @@ def make_draft(platform: Platform, article: str, **kwargs: Any) -> DraftInfo:
     )
 
 
+def make_batch(platforms: Any, article: str, **kwargs: Any) -> BatchResult:
+    return BatchResult(drafts=[make_draft(platform, article, **kwargs) for platform in platforms])
+
+
 def no_condense(text: str) -> str:
     raise AssertionError("Condensing should not run for a short article.")
 
@@ -66,7 +71,7 @@ def test_eleventh_generate_request_is_rate_limited(client: TestClient) -> None:
     rate_limiter.reset()
     with dependency_overrides(
         {
-            routes.get_draft_generator: lambda: make_draft,
+            routes.get_batch_draft_generator: lambda: make_batch,
             routes.get_condenser: lambda: no_condense,
         }
     ):
@@ -99,13 +104,13 @@ def test_oversized_body_returns_413(client: TestClient) -> None:
     # either path must be a 413, never a generation attempt.
     generator_calls: list[Any] = []
 
-    def generator(platform: Any, article: str, **kwargs: Any) -> DraftInfo:
-        generator_calls.append(platform)
-        return make_draft(platform, article, **kwargs)
+    def generator(platforms: Any, article: str, **kwargs: Any) -> BatchResult:
+        generator_calls.append(platforms)
+        return make_batch(platforms, article, **kwargs)
 
     with dependency_overrides(
         {
-            routes.get_draft_generator: lambda: generator,
+            routes.get_batch_draft_generator: lambda: generator,
             routes.get_condenser: lambda: no_condense,
         }
     ):

@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = None
     llm_model: str = "gpt-4o-mini"
     llm_temperature: float = 0.7
-    llm_max_tokens: int = 800
+    llm_max_tokens: int = 4096
     llm_timeout_seconds: int = 60
     llm_max_retries: int = 2
 
