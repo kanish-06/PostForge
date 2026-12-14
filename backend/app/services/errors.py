@@ -11,6 +11,7 @@ class PostForgeError(Exception):
     status_code: int = 500
     code: str = "INTERNAL_ERROR"
     default_message: str = "Something went wrong. Please try again."
+    default_details: dict[str, Any] | None = None
 
     def __init__(
         self,
@@ -19,6 +20,8 @@ class PostForgeError(Exception):
         details: dict[str, Any] | None = None,
     ) -> None:
         self.message = message or self.default_message
+        if details is None and self.default_details is not None:
+            details = dict(self.default_details)
         self.details = details
         super().__init__(self.message)
 
@@ -71,3 +74,42 @@ class ScrapeFailedError(PostForgeError):
     status_code = 502
     code = "SCRAPE_FAILED"
     default_message = "That page could not be fetched. Paste the article text and try again."
+
+
+class ScrapeBlockedError(PostForgeError):
+    status_code = 422
+    code = "SCRAPE_BLOCKED"
+    default_message = (
+        "That page blocked automated access. Paste the article text and try again."
+    )
+    default_details = {"fallback": "paste_text"}
+
+
+class ScrapeEmptyError(PostForgeError):
+    status_code = 422
+    code = "SCRAPE_EMPTY"
+    default_message = (
+        "That page did not contain enough readable text. Paste the article text instead."
+    )
+    default_details = {"fallback": "paste_text"}
+
+
+class ScrapeNotFoundError(PostForgeError):
+    status_code = 422
+    code = "SCRAPE_NOT_FOUND"
+    default_message = "That page was not found. Check the URL and try again."
+    default_details = {"fallback": "paste_text"}
+
+
+class ArticleTooLongError(PostForgeError):
+    status_code = 413
+    code = "ARTICLE_TOO_LONG"
+    default_message = (
+        "That article is too long. Paste a shorter excerpt (up to 100,000 characters)."
+    )
+
+
+class ArticleTooShortError(PostForgeError):
+    status_code = 422
+    code = "ARTICLE_TOO_SHORT"
+    default_message = "That article is too short. Paste at least 200 characters."

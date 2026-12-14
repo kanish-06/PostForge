@@ -914,11 +914,11 @@ Each checkbox is intentionally small enough to test on its own.
   Add manual redirects, per-hop validation, timeout, size cap, content-type check, and `trust_env=False`.
   **Test:** `pytest tests/test_safe_session.py -q` with mocked responses: 302 to `127.0.0.1` is blocked; 3 MB body returns 413; PDF content type returns 422; 4 redirects returns 422.
 
-- [ ] **7. Wrap `WebBaseLoader` and extract article text.**
+- [x] **7. Wrap `WebBaseLoader` and extract article text.**
   Add `scraper.py`: `SafeSession` + `WebBaseLoader.scrape()` + main-text extraction + title.
   **Test:** a local `http.server` fixture serves an HTML article; the scraper returns the title and clean text. A 403 fixture returns `SCRAPE_BLOCKED`; an empty page returns `SCRAPE_EMPTY`. No external network in unit tests.
 
-- [ ] **8. Add article normalization and the length policy.**
+- [x] **8. Add article normalization and the length policy.**
   Add whitespace normalization, the 200-character minimum, the 8,000-character condense threshold, the 100,000-character hard cap, and a `Document` wrapper.
   **Test:** `pytest tests/test_article.py -q` checks 7k text is untouched, 20k text triggers the condense function (mocked), 120k text returns 413, and whitespace is collapsed.
 
