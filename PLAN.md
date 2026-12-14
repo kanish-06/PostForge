@@ -972,13 +972,13 @@ Each checkbox is intentionally small enough to test on its own.
   Add a regenerate button to each card, a per-card loading state, and replacement of only that card.
   **Test:** only the clicked card changes; the other drafts are identical; a failed regenerate keeps the old draft and shows an error.
 
-- [ ] **20. Add styling, accessibility, and responsive layout.**
+- [x] **20. Add styling, accessibility, and responsive layout.**
   Add CSS, labels, focus states, `aria-live` for errors, and a mobile layout.
   **Test:** complete the flow with the keyboard only; view at 375 px; check contrast; no console errors.
 
 ### Phase F — Finish
 
-- [ ] **21. Write the README and run the full test pass.**
+- [x] **21. Write the README and run the full test pass.**
   Document setup, env vars, run commands, test commands, and the manual E2E checklist.
   **Test:** follow the README from a clean checkout; `pytest -q`; `npm test`; `npm run build`; manual E2E checklist passes; `git grep -i "sk-"` finds no secret.
 

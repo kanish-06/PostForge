@@ -3,10 +3,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DraftCard from '../components/DraftCard.jsx'
 
-function Harness() {
+function Harness({ initialText = 'Hello world' }) {
   const [draft, setDraft] = useState({
     platform: 'x',
-    text: 'Hello world',
+    text: initialText,
     limit: 280,
     hashtags: ['#Product'],
     warnings: [],
@@ -57,6 +57,23 @@ describe('DraftCard', () => {
 
     expect(await screen.findByRole('button', { name: /copied!/i })).toBeInTheDocument()
     expect(writeText).toHaveBeenCalledWith('Edited draft text')
+  })
+
+  it('copy includes the hashtags and the count matches the copied text', async () => {
+    const text = 'Post body with tags #Product #Startups'
+    render(<Harness initialText={text} />)
+
+    expect(screen.getByText('#Product #Startups')).toBeInTheDocument()
+    expect(screen.getByText(new RegExp(`${text.length} / 280 characters`))).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^copy$/i }))
+    await screen.findByRole('button', { name: /copied!/i })
+
+    const copied = writeText.mock.calls[0][0]
+    expect(copied).toBe(text)
+    expect(copied).toContain('#Product')
+    expect(copied).toContain('#Startups')
+    expect(copied.length).toBe(text.length)
   })
 
   it('Copied! state resets after a short delay', async () => {

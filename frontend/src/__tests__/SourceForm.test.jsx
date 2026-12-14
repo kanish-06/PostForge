@@ -81,6 +81,24 @@ describe('SourceForm', () => {
     expect(screen.getByRole('button', { name: /generate drafts/i })).toBeDisabled()
   })
 
+  it('all controls are native and keyboard-focusable', () => {
+    render(<Harness onSubmit={vi.fn()} />)
+
+    const urlInput = screen.getByLabelText(/article url/i)
+    fireEvent.change(urlInput, { target: { value: 'https://example.com/post' } })
+    const checkbox = screen.getByLabelText(/^X/)
+    const submit = screen.getByRole('button', { name: /generate drafts/i })
+
+    expect(urlInput.tagName).toBe('INPUT')
+    expect(checkbox.type).toBe('checkbox')
+    expect(submit.type).toBe('submit')
+
+    for (const control of [urlInput, checkbox, submit]) {
+      control.focus()
+      expect(document.activeElement).toBe(control)
+    }
+  })
+
   it('stays disabled when no platform is selected', () => {
     render(<Harness onSubmit={vi.fn()} />)
 

@@ -9,9 +9,20 @@ export default function DraftCard({
   isRegenerating,
 }) {
   const limit = draft.limit
+  // The count and the copied text are both exactly draft.text, so they
+  // always match; hashtags shown are derived from that same text.
   const count = draft.text.length
   const overLimit = limit != null && count > limit
   const textareaId = `draft-${draft.platform}`
+  const hashtagsInText = []
+  const seenHashtags = new Set()
+  for (const hashtag of draft.text.match(/#[\p{L}\p{N}_]+/gu) || []) {
+    const key = hashtag.toLowerCase()
+    if (!seenHashtags.has(key)) {
+      seenHashtags.add(key)
+      hashtagsInText.push(hashtag)
+    }
+  }
 
   return (
     <article className="draft-card" aria-busy={isRegenerating || undefined}>
@@ -30,7 +41,7 @@ export default function DraftCard({
         onChange={(event) => onTextChange(draft.platform, event.target.value)}
       />
 
-      {draft.hashtags?.length > 0 && <p className="draft-hashtags">{draft.hashtags.join(' ')}</p>}
+      {hashtagsInText.length > 0 && <p className="draft-hashtags">{hashtagsInText.join(' ')}</p>}
       {draft.warnings?.length > 0 && (
         <p className="draft-warnings">{draft.warnings.join(' ')}</p>
       )}
