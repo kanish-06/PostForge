@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-import uuid
-from collections.abc import Callable
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from starlette.concurrency import run_in_threadpool
@@ -26,10 +28,12 @@ from app.models.schemas import (
     SourceType,
 )
 from app.services.article import condense_article, prepare_article
-from app.services.errors import PostForgeError
+from app.services.errors import BusyError, PostForgeError
 from app.services.generator import generate_draft
+from app.services.rate_limit import LLMConcurrencyLimiter, llm_limiter
 from app.services.scraper import ScrapedPage, scrape_url
 from app.services.url_guard import validate_public_url
+from app.utils.logging import request_id_for, set_generation_context
 
 REGENERATE_TEMPERATURE = 0.9
 
@@ -57,15 +61,34 @@ def get_draft_generator() -> Callable[..., DraftInfo]:
     return generate_draft
 
 
-def request_id_for(request: Request) -> str:
-    """Return the per-request ID, creating one on first use."""
+def get_llm_limiter() -> LLMConcurrencyLimiter:
+    """Dependency seam for the shared LLM concurrency limiter."""
 
-    current = getattr(request.state, "request_id", None)
-    if current:
-        return str(current)
-    request_id = str(uuid.uuid4())
-    request.state.request_id = request_id
-    return request_id
+    settings = get_settings()
+    llm_limiter.limit = settings.llm_concurrency
+    llm_limiter.acquire_timeout = settings.llm_concurrency_timeout_seconds
+    return llm_limiter
+
+
+@asynccontextmanager
+async def _llm_slot(limiter: Any, timeout: float) -> AsyncIterator[None]:
+    """Hold one LLM slot; raise ``BusyError`` if the queue wait times out."""
+
+    slot = getattr(limiter, "slot", None)
+    if slot is not None:
+        async with slot():
+            yield
+        return
+
+    # Accept a plain asyncio.Semaphore override (e.g. in tests).
+    try:
+        await asyncio.wait_for(limiter.acquire(), timeout)
+    except TimeoutError as exc:
+        raise BusyError() from exc
+    try:
+        yield
+    finally:
+        limiter.release()
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -95,6 +118,7 @@ async def generate(
     scrape: Callable[..., ScrapedPage] = Depends(get_scraper),
     condense: Callable[..., str] = Depends(get_condenser),
     draft_generator: Callable[..., DraftInfo] = Depends(get_draft_generator),
+    limiter: Any = Depends(get_llm_limiter),
 ) -> GenerateResponse:
     """Scrape or accept article text, then generate one draft per platform."""
 
@@ -123,20 +147,27 @@ async def generate(
         )
         source = SourceInfo(type=SourceType.TEXT, url=payload.source_url, title=document.title)
 
+    set_generation_context(
+        request,
+        source_type=source.type.value,
+        platforms=payload.platforms,
+    )
+
     drafts: list[DraftInfo] = []
     errors: list[PlatformErrorInfo] = []
     failures: list[PostForgeError] = []
 
     for platform in payload.platforms:
         try:
-            draft = await run_in_threadpool(
-                draft_generator,
-                platform,
-                document.text,
-                title=document.title,
-                source_url=document.source_url,
-                settings=settings,
-            )
+            async with _llm_slot(limiter, settings.llm_concurrency_timeout_seconds):
+                draft = await run_in_threadpool(
+                    draft_generator,
+                    platform,
+                    document.text,
+                    title=document.title,
+                    source_url=document.source_url,
+                    settings=settings,
+                )
         except PostForgeError as exc:
             errors.append(
                 PlatformErrorInfo(platform=platform, code=exc.code, message=exc.message)
@@ -168,11 +199,17 @@ async def regenerate(
     payload: RegenerateRequest,
     request: Request,
     draft_generator: Callable[..., DraftInfo] = Depends(get_draft_generator),
+    limiter: Any = Depends(get_llm_limiter),
 ) -> RegenerateResponse:
     """Rewrite one draft from stored article text without scraping again."""
 
     request_id = request_id_for(request)
     settings = get_settings()
+    set_generation_context(
+        request,
+        source_type="text",
+        platforms=[payload.platform],
+    )
 
     document = await run_in_threadpool(
         prepare_article,
@@ -180,16 +217,17 @@ async def regenerate(
         condense_threshold=settings.max_article_chars,
         max_chars=settings.max_article_chars,
     )
-    draft = await run_in_threadpool(
-        draft_generator,
-        payload.platform,
-        document.text,
-        title="",
-        source_url=payload.source_url,
-        previous_draft=payload.previous_draft,
-        temperature=REGENERATE_TEMPERATURE,
-        settings=settings,
-    )
+    async with _llm_slot(limiter, settings.llm_concurrency_timeout_seconds):
+        draft = await run_in_threadpool(
+            draft_generator,
+            payload.platform,
+            document.text,
+            title="",
+            source_url=payload.source_url,
+            previous_draft=payload.previous_draft,
+            temperature=REGENERATE_TEMPERATURE,
+            settings=settings,
+        )
 
     return RegenerateResponse(request_id=request_id, draft=draft)
 
@@ -197,6 +235,7 @@ async def regenerate(
 __all__ = [
     "get_condenser",
     "get_draft_generator",
+    "get_llm_limiter",
     "get_scraper",
     "get_url_validator",
     "request_id_for",

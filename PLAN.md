@@ -946,15 +946,15 @@ Each checkbox is intentionally small enough to test on its own.
 
 ### Phase D — Hardening
 
-- [ ] **14. Map errors and add request IDs.**
+- [x] **14. Map errors and add request IDs.**
   Add custom exceptions, a FastAPI exception handler, the error envelope, and a request-ID middleware.
   **Test:** simulated 403, timeout, 429, 401, and unexpected errors return the expected status/code; responses contain a request ID; no key or article text appears in the response.
 
-- [ ] **15. Add rate limiting and body limits.**
+- [x] **15. Add rate limiting and body limits.**
   Add the in-memory per-IP limiter, `Retry-After`, and a request-size check.
   **Test:** 11 rapid requests return 429 with `Retry-After`; a 150k-character body returns 413; `/api/health` still returns 200.
 
-- [ ] **16. Add partial-failure handling and concurrency control.**
+- [x] **16. Add partial-failure handling and concurrency control.**
   Generate sequentially with `try/except` per platform; add the LLM semaphore.
   **Test:** a fake failure for one platform returns 200 with the other drafts and an `errors` entry; all platforms failing returns 502/429; requests do not hang.
 

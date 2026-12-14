@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     allowed_origins: str = "http://localhost:5173"
     rate_limit_requests: int = 10
     rate_limit_window_seconds: int = 600
+    max_request_bytes: int = 1_000_000
+    llm_concurrency: int = 4
+    llm_concurrency_timeout_seconds: float = 5.0
 
     @property
     def origins(self) -> list[str]:

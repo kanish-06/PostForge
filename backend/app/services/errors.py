@@ -166,3 +166,15 @@ class EmptyDraftError(PostForgeError):
     status_code = 502
     code = "EMPTY_DRAFT"
     default_message = "The AI provider returned an empty draft. Try again."
+
+
+class RateLimitedError(PostForgeError):
+    status_code = 429
+    code = "RATE_LIMITED"
+    default_message = "Too many requests. Please wait a moment and try again."
+
+
+class BusyError(PostForgeError):
+    status_code = 503
+    code = "BUSY"
+    default_message = "The server is busy right now. Please try again in a moment."
