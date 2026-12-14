@@ -13,6 +13,9 @@ function Harness({ onSubmit }) {
   const [url, setUrl] = useState('')
   const [text, setText] = useState('')
   const [selected, setSelected] = useState(['x'])
+  const [tone, setTone] = useState('neutral')
+  const [pointOfView, setPointOfView] = useState('summary')
+  const [yourTake, setYourTake] = useState('')
   return (
     <SourceForm
       platforms={PLATFORMS}
@@ -27,6 +30,12 @@ function Harness({ onSubmit }) {
       onTogglePlatform={(id, checked) =>
         setSelected((current) => (checked ? [...current, id] : current.filter((p) => p !== id)))
       }
+      tone={tone}
+      onToneChange={setTone}
+      pointOfView={pointOfView}
+      onPointOfViewChange={setPointOfView}
+      yourTake={yourTake}
+      onYourTakeChange={setYourTake}
       onSubmit={onSubmit}
       isSubmitting={false}
     />
@@ -97,6 +106,47 @@ describe('SourceForm', () => {
       control.focus()
       expect(document.activeElement).toBe(control)
     }
+  })
+
+  it('tone and point of view default to Neutral / Summarize the article', () => {
+    render(<Harness onSubmit={vi.fn()} />)
+
+    expect(screen.getByLabelText(/^Tone$/i)).toHaveValue('neutral')
+    expect(screen.getByLabelText(/point of view/i)).toHaveValue('summary')
+    expect(screen.getByLabelText(/your take/i)).toHaveValue('')
+  })
+
+  it('sends the chosen tone, point of view and trimmed your take', () => {
+    const onSubmit = vi.fn()
+    render(<Harness onSubmit={onSubmit} />)
+
+    fireEvent.change(screen.getByLabelText(/article url/i), {
+      target: { value: 'https://example.com/post' },
+    })
+    fireEvent.change(screen.getByLabelText(/^Tone$/i), { target: { value: 'casual' } })
+    fireEvent.change(screen.getByLabelText(/point of view/i), { target: { value: 'shared' } })
+    fireEvent.change(screen.getByLabelText(/your take/i), {
+      target: { value: '  Worth sharing with my team.  ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /generate drafts/i }))
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tone: 'casual',
+        point_of_view: 'shared',
+        your_take: 'Worth sharing with my team.',
+      }),
+    )
+  })
+
+  it('your take is capped at 500 characters with a counter', () => {
+    render(<Harness onSubmit={vi.fn()} />)
+
+    const take = screen.getByLabelText(/your take/i)
+    expect(take.maxLength).toBe(500)
+
+    fireEvent.change(take, { target: { value: 'abc' } })
+    expect(screen.getByText('3/500 characters')).toBeInTheDocument()
   })
 
   it('stays disabled when no platform is selected', () => {

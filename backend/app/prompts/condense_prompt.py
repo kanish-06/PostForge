@@ -33,6 +33,8 @@ Rewrite it to be at most {target} characters. Keep the main idea and the
 most useful hashtags. Drop details first, then hashtags if needed. Do not add
 new facts. Output only the shortened post.
 
+Keep the same tone and point of view as the original draft:
+{style_block}
 <draft>
 {draft}
 </draft>
@@ -60,7 +62,9 @@ def build_length_repair_prompt() -> ChatPromptTemplate:
 BATCH_LENGTH_REPAIR_PROMPT = """Each draft in the JSON list below is over its platform limit.
 Rewrite every draft to be at most its stated target length. Keep the main
 idea and the most useful hashtags. Drop details first, then hashtags if
-needed. Do not add new facts.
+needed. Do not add new facts. Keep the same tone and point of view as the
+original drafts:
+{style_block}
 
 Return a JSON object with exactly the keys {platform_ids}; each value is the
 shortened post for that platform, with no markdown fences, labels, or URLs.

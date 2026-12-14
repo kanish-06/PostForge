@@ -19,6 +19,9 @@ export default function App() {
   const [text, setText] = useState('')
   const [sourceUrl, setSourceUrl] = useState('')
   const [selectedPlatforms, setSelectedPlatforms] = useState(['x'])
+  const [tone, setTone] = useState('neutral')
+  const [pointOfView, setPointOfView] = useState('summary')
+  const [yourTake, setYourTake] = useState('')
   const textInputRef = useRef(null)
   const focusTextOnMode = useRef(false)
 
@@ -104,6 +107,12 @@ export default function App() {
         sourceUrl={sourceUrl}
         selectedPlatforms={selectedPlatforms}
         onTogglePlatform={togglePlatform}
+        tone={tone}
+        onToneChange={setTone}
+        pointOfView={pointOfView}
+        onPointOfViewChange={setPointOfView}
+        yourTake={yourTake}
+        onYourTakeChange={setYourTake}
         onSubmit={handleSubmit}
         isSubmitting={draftsState.isGenerating}
         textInputRef={textInputRef}

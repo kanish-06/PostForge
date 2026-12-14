@@ -10,7 +10,14 @@ from langchain_core.output_parsers import JsonOutputParser
 from pydantic import BaseModel
 
 from app.config import Settings, get_settings
-from app.models.schemas import PLATFORM_INFO, DraftInfo, Platform, PlatformErrorInfo
+from app.models.schemas import (
+    PLATFORM_INFO,
+    DraftInfo,
+    Platform,
+    PlatformErrorInfo,
+    PointOfView,
+    Tone,
+)
 from app.prompts.condense_prompt import (
     build_batch_length_repair_prompt,
     build_length_repair_prompt,
@@ -21,6 +28,7 @@ from app.prompts.platform_prompts import (
     build_batch_prompt,
     build_platform_prompt,
     prompt_inputs,
+    style_block,
 )
 from app.services.errors import EmptyDraftError, PostForgeError
 from app.services.llm import build_chain, build_chat_model, invoke_chain
@@ -154,6 +162,9 @@ def generate_draft(
     title: str = "",
     source_url: str | None = None,
     previous_draft: str | None = None,
+    tone: Tone | str = Tone.NEUTRAL,
+    point_of_view: PointOfView | str = PointOfView.SUMMARY,
+    your_take: str | None = None,
     temperature: float | None = None,
     chain: Any | None = None,
     repair_chain: Any | None = None,
@@ -178,6 +189,9 @@ def generate_draft(
         title=title,
         source_url=source_url,
         previous_draft=previous_draft,
+        tone=tone,
+        point_of_view=point_of_view,
+        your_take=your_take,
     )
     text, url_included = _prepare_text(
         platform, invoke_chain(draft_chain, inputs), source_url
@@ -195,6 +209,9 @@ def generate_draft(
             text,
             repair_chain=repair_chain,
             settings=settings,
+            tone=tone,
+            point_of_view=point_of_view,
+            your_take=your_take,
         )
         if repaired:
             text = repaired
@@ -301,6 +318,9 @@ def generate_drafts_batch(
     *,
     title: str = "",
     source_url: str | None = None,
+    tone: Tone | str = Tone.NEUTRAL,
+    point_of_view: PointOfView | str = PointOfView.SUMMARY,
+    your_take: str | None = None,
     chain: Any | None = None,
     repair_chain: Any | None = None,
     settings: Settings | None = None,
@@ -317,7 +337,15 @@ def generate_drafts_batch(
     main_chain = chain or build_batch_chain(selected, settings=settings)
     raw = invoke_chain(
         main_chain,
-        batch_prompt_inputs(selected, article=article, title=title, source_url=source_url),
+        batch_prompt_inputs(
+            selected,
+            article=article,
+            title=title,
+            source_url=source_url,
+            tone=tone,
+            point_of_view=point_of_view,
+            your_take=your_take,
+        ),
     )
     parsed = parse_batch_drafts(raw, selected)
 
@@ -373,6 +401,7 @@ def generate_drafts_batch(
                 {
                     "platform_ids": ", ".join(p.value for p in over_limit),
                     "drafts_json": json.dumps(repair_inputs, ensure_ascii=False),
+                    "style_block": style_block(tone, point_of_view, your_take),
                 },
             )
         except PostForgeError as exc:
@@ -404,6 +433,9 @@ def _repair_length(
     *,
     repair_chain: Any | None,
     settings: Settings | None,
+    tone: Tone | str = Tone.NEUTRAL,
+    point_of_view: PointOfView | str = PointOfView.SUMMARY,
+    your_take: str | None = None,
 ) -> str:
     """Run the single allowed shorten pass; return empty text if the model did not answer."""
 
@@ -421,6 +453,7 @@ def _repair_length(
             "limit": str(info.max_chars),
             "target": str(info.target_chars[1]),
             "draft": text,
+            "style_block": style_block(tone, point_of_view, your_take),
         },
     )
     return clean_draft_text(result)

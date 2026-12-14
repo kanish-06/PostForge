@@ -109,6 +109,7 @@ h2 {
 /* Forms: colours come from the theme variables above. */
 input,
 textarea,
+select,
 button {
   font: inherit;
   color: var(--text);
@@ -116,7 +117,8 @@ button {
 
 input[type="text"],
 input[type="url"],
-textarea {
+textarea,
+select {
   width: 100%;
   min-width: 0;
   background: var(--surface);
@@ -149,6 +151,7 @@ button:disabled {
 
 input:focus-visible,
 textarea:focus-visible,
+select:focus-visible,
 button:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;

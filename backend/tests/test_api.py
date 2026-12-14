@@ -13,7 +13,14 @@ from fastapi.testclient import TestClient
 
 from app.api import routes
 from app.main import app
-from app.models.schemas import PLATFORM_INFO, DraftInfo, Platform, PlatformErrorInfo
+from app.models.schemas import (
+    PLATFORM_INFO,
+    DraftInfo,
+    Platform,
+    PlatformErrorInfo,
+    PointOfView,
+    Tone,
+)
 from app.services.errors import LLMRateLimitedError
 from app.services.generator import BatchResult, generate_drafts_batch
 from app.services.scraper import ScrapedPage
@@ -189,6 +196,10 @@ def test_generate_with_pasted_text_returns_one_draft_per_platform(
     assert len(generator.calls) == 1  # one batch call for all platforms
     assert generator.calls[0]["platforms"] == [Platform.X, Platform.LINKEDIN]
     assert generator.calls[0]["article"] == body["article"]["text"]
+    # Defaults behave as before: neutral tone, summary point of view, no take.
+    assert generator.calls[0]["tone"] == Tone.NEUTRAL
+    assert generator.calls[0]["point_of_view"] == PointOfView.SUMMARY
+    assert generator.calls[0]["your_take"] is None
 
 
 def test_generate_with_pasted_text_and_source_url_links_without_fetching(
@@ -424,6 +435,75 @@ def test_generate_with_all_platforms_failing_returns_the_first_error(
     assert response.status_code == 429
     assert response.json()["error"]["code"] == "LLM_RATE_LIMITED"
     assert response.json()["error"]["request_id"]
+
+
+def test_generate_passes_tone_point_of_view_and_your_take_through(client: TestClient) -> None:
+    generator = RecordingBatchGenerator()
+    with dependency_overrides(
+        {
+            routes.get_batch_draft_generator: lambda: generator,
+            routes.get_condenser: lambda: no_condense,
+        }
+    ):
+        response = client.post(
+            "/api/generate",
+            json={
+                "article_text": ARTICLE_TEXT,
+                "platforms": ["x"],
+                "tone": "casual",
+                "point_of_view": "shared",
+                "your_take": "  Worth sharing with my team.  ",
+            },
+        )
+
+    assert response.status_code == 200
+    assert generator.calls[0]["tone"] == Tone.CASUAL
+    assert generator.calls[0]["point_of_view"] == PointOfView.SHARED
+    assert generator.calls[0]["your_take"] == "Worth sharing with my team."
+
+
+def test_regenerate_passes_tone_point_of_view_and_your_take_through(client: TestClient) -> None:
+    generator = RecordingGenerator()
+    with dependency_overrides({routes.get_draft_generator: lambda: generator}):
+        response = client.post(
+            "/api/regenerate",
+            json={
+                "article_text": ARTICLE_TEXT,
+                "platform": "x",
+                "tone": "opinionated",
+                "point_of_view": "own",
+                "your_take": "I tested this myself.",
+            },
+        )
+
+    assert response.status_code == 200
+    assert generator.calls[0]["tone"] == Tone.OPINIONATED
+    assert generator.calls[0]["point_of_view"] == PointOfView.OWN
+    assert generator.calls[0]["your_take"] == "I tested this myself."
+
+
+@pytest.mark.parametrize(
+    ("payload", "path"),
+    [
+        ({"tone": "rude"}, "/api/generate"),
+        ({"point_of_view": "mine"}, "/api/generate"),
+        ({"tone": "rude"}, "/api/regenerate"),
+        ({"point_of_view": "mine"}, "/api/regenerate"),
+        ({"your_take": "x" * 501}, "/api/generate"),
+        ({"your_take": "x" * 501}, "/api/regenerate"),
+    ],
+)
+def test_generate_and_regenerate_reject_invalid_style_options(
+    client: TestClient, payload: dict, path: str
+) -> None:
+    body: dict = {"platforms": ["x"]} if path.endswith("generate") else {"platform": "x"}
+    body["article_text"] = ARTICLE_TEXT
+    body.update(payload)
+
+    response = client.post(path, json=body)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "INVALID_INPUT"
 
 
 def test_regenerate_returns_exactly_one_new_draft_without_scraping(

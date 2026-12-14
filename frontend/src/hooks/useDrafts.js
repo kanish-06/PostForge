@@ -11,12 +11,23 @@ export default function useDrafts() {
   const [isGenerating, setIsGenerating] = useState(false)
   const [regeneratingPlatforms, setRegeneratingPlatforms] = useState([])
   const [regenerateErrors, setRegenerateErrors] = useState({})
+  // Tone/point-of-view/your-take from the generate request, replayed on regenerate.
+  const [styleSettings, setStyleSettings] = useState({
+    tone: 'neutral',
+    point_of_view: 'summary',
+    your_take: null,
+  })
 
   async function generate(payload) {
     setIsGenerating(true)
     setGenerationError(null)
     try {
       const data = await generatePosts(payload)
+      setStyleSettings({
+        tone: payload.tone || 'neutral',
+        point_of_view: payload.point_of_view || 'summary',
+        your_take: payload.your_take || null,
+      })
       setArticleText(data.article?.text || '')
       setArticleInfo(data.article || null)
       setSourceUrl(data.source?.url || payload.source_url || payload.url || '')
@@ -48,6 +59,9 @@ export default function useDrafts() {
         platform,
         source_url: sourceUrl || null,
         previous_draft: current.text,
+        tone: styleSettings.tone,
+        point_of_view: styleSettings.point_of_view,
+        ...(styleSettings.your_take ? { your_take: styleSettings.your_take } : {}),
       })
       const fresh = data.draft
       // Replace only this platform's draft; other entries keep their identity.

@@ -1,3 +1,8 @@
+import {
+  POINT_OF_VIEW_OPTIONS,
+  TONE_OPTIONS,
+  YOUR_TAKE_MAX_CHARS,
+} from '../constants.js'
 import PlatformPicker from './PlatformPicker.jsx'
 
 export default function SourceForm({
@@ -11,6 +16,12 @@ export default function SourceForm({
   sourceUrl,
   selectedPlatforms,
   onTogglePlatform,
+  tone = 'neutral',
+  onToneChange = () => {},
+  pointOfView = 'summary',
+  onPointOfViewChange = () => {},
+  yourTake = '',
+  onYourTakeChange = () => {},
   onSubmit,
   isSubmitting,
   textInputRef,
@@ -24,14 +35,27 @@ export default function SourceForm({
     event.preventDefault()
     if (!canSubmit) return
 
+    const style = {
+      tone,
+      point_of_view: pointOfView,
+      ...(yourTake.trim() ? { your_take: yourTake.trim() } : {}),
+    }
+
     if (mode === 'url') {
-      onSubmit({ url: trimmedUrl, article_text: null, source_url: null, platforms: selectedPlatforms })
+      onSubmit({
+        url: trimmedUrl,
+        article_text: null,
+        source_url: null,
+        platforms: selectedPlatforms,
+        ...style,
+      })
     } else {
       onSubmit({
         url: null,
         article_text: text,
         ...(sourceUrl ? { source_url: sourceUrl } : {}),
         platforms: selectedPlatforms,
+        ...style,
       })
     }
   }
@@ -94,6 +118,48 @@ export default function SourceForm({
       )}
 
       <PlatformPicker platforms={platforms} selected={selectedPlatforms} onToggle={onTogglePlatform} />
+
+      <div className="field">
+        <label htmlFor="tone">Tone</label>
+        <select id="tone" value={tone} onChange={(event) => onToneChange(event.target.value)}>
+          {TONE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="field">
+        <label htmlFor="point-of-view">Point of view</label>
+        <select
+          id="point-of-view"
+          value={pointOfView}
+          onChange={(event) => onPointOfViewChange(event.target.value)}
+        >
+          {POINT_OF_VIEW_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="field">
+        <label htmlFor="your-take">Your take (optional)</label>
+        <textarea
+          id="your-take"
+          rows={3}
+          maxLength={YOUR_TAKE_MAX_CHARS}
+          placeholder="Add your own opinion in a sentence or two…"
+          value={yourTake}
+          onChange={(event) => onYourTakeChange(event.target.value)}
+          aria-describedby="your-take-hint"
+        />
+        <p className="field-hint" id="your-take-hint">
+          {yourTake.length}/{YOUR_TAKE_MAX_CHARS} characters
+        </p>
+      </div>
 
       <button type="submit" disabled={!canSubmit}>
         {isSubmitting ? 'Generating…' : 'Generate drafts'}

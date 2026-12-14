@@ -38,6 +38,15 @@ def validated_source_url(value: str | None) -> str | None:
     return candidate
 
 
+def validated_your_take(value: str | None) -> str | None:
+    """Trim the optional opinion text; whitespace-only counts as absent."""
+
+    if value is None:
+        return None
+    candidate = value.strip()
+    return candidate or None
+
+
 class Platform(StrEnum):
     X = "x"
     LINKEDIN = "linkedin"
@@ -47,6 +56,20 @@ class Platform(StrEnum):
 class SourceType(StrEnum):
     URL = "url"
     TEXT = "text"
+
+
+class Tone(StrEnum):
+    NEUTRAL = "neutral"
+    CASUAL = "casual"
+    PROFESSIONAL = "professional"
+    STORY = "story"
+    OPINIONATED = "opinionated"
+
+
+class PointOfView(StrEnum):
+    SUMMARY = "summary"
+    OWN = "own"
+    SHARED = "shared"
 
 
 class PlatformInfo(BaseModel):
@@ -89,6 +112,14 @@ class GenerateRequest(BaseModel):
     article_text: str | None = Field(default=None, max_length=100_000)
     source_url: str | None = Field(default=None, max_length=2048)
     platforms: list[Platform] = Field(min_length=1, max_length=3)
+    tone: Tone = Tone.NEUTRAL
+    point_of_view: PointOfView = PointOfView.SUMMARY
+    your_take: str | None = Field(default=None, max_length=500)
+
+    @field_validator("your_take")
+    @classmethod
+    def your_take_must_be_trimmed(cls, value: str | None) -> str | None:
+        return validated_your_take(value)
 
     @field_validator("source_url")
     @classmethod
@@ -118,6 +149,14 @@ class RegenerateRequest(BaseModel):
     platform: Platform
     source_url: str | None = Field(default=None, max_length=2048)
     previous_draft: str | None = None
+    tone: Tone = Tone.NEUTRAL
+    point_of_view: PointOfView = PointOfView.SUMMARY
+    your_take: str | None = Field(default=None, max_length=500)
+
+    @field_validator("your_take")
+    @classmethod
+    def your_take_must_be_trimmed(cls, value: str | None) -> str | None:
+        return validated_your_take(value)
 
     @field_validator("source_url")
     @classmethod

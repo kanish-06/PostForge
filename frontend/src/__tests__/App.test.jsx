@@ -115,6 +115,42 @@ describe('App', () => {
     await screen.findByLabelText(/draft for X/i)
   }
 
+  it('regenerate replays the tone, point of view and your take from generate', async () => {
+    getHealth.mockResolvedValue({ status: 'ok', llm_configured: true, version: '0.1.0' })
+    generatePosts.mockResolvedValue({
+      article: { text: 'Stored article text', condensed: false, warnings: [] },
+      source: { type: 'url', url: 'https://example.com/post', title: 'Post' },
+      drafts: [{ platform: 'x', text: 'Old X draft', limit: 280, hashtags: [], warnings: [] }],
+      errors: [],
+    })
+    regeneratePost.mockResolvedValue({
+      draft: { platform: 'x', text: 'New X draft', limit: 280, hashtags: [], warnings: [] },
+    })
+
+    render(<App />)
+    await screen.findByLabelText(/article url/i)
+    fireEvent.change(screen.getByLabelText(/article url/i), {
+      target: { value: 'https://example.com/post' },
+    })
+    fireEvent.change(screen.getByLabelText(/^Tone$/i), { target: { value: 'casual' } })
+    fireEvent.change(screen.getByLabelText(/point of view/i), { target: { value: 'shared' } })
+    fireEvent.change(screen.getByLabelText(/your take/i), {
+      target: { value: 'Worth sharing with my team.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /generate drafts/i }))
+    await screen.findByLabelText(/draft for X/i)
+
+    fireEvent.click(screen.getByRole('button', { name: /^regenerate$/i }))
+    expect(await screen.findByDisplayValue('New X draft')).toBeInTheDocument()
+    expect(regeneratePost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tone: 'casual',
+        point_of_view: 'shared',
+        your_take: 'Worth sharing with my team.',
+      }),
+    )
+  })
+
   it('regenerating one draft replaces only that card', async () => {
     await renderWithTwoDrafts()
     regeneratePost.mockResolvedValue({

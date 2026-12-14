@@ -171,6 +171,9 @@ async def generate(
                 document.text,
                 title=document.title,
                 source_url=document.source_url,
+                tone=payload.tone,
+                point_of_view=payload.point_of_view,
+                your_take=payload.your_take,
                 settings=settings,
             )
     except PostForgeError as exc:
@@ -234,6 +237,9 @@ async def regenerate(
             title="",
             source_url=payload.source_url,
             previous_draft=payload.previous_draft,
+            tone=payload.tone,
+            point_of_view=payload.point_of_view,
+            your_take=payload.your_take,
             temperature=REGENERATE_TEMPERATURE,
             settings=settings,
         )

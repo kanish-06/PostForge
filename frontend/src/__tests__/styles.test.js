@@ -10,7 +10,7 @@ describe('styles', () => {
     expect(styles).toContain(':root[data-theme="dark"]')
     expect(styles).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark/)
     expect(styles).not.toContain('color-scheme: light dark')
-    expect(styles).toMatch(/input,\s*textarea,\s*button\s*\{[^}]*color:\s*var\(--text\)/)
+    expect(styles).toMatch(/input,\s*textarea,\s*select,\s*button\s*\{[^}]*color:\s*var\(--text\)/)
   })
 
   it('defines the colour variables in both themes', () => {
@@ -21,7 +21,8 @@ describe('styles', () => {
       expect(darkBlock).toContain(`${variable}:`)
     }
     // Controls take their colours from the variables, not hard-coded values.
-    expect(styles).toMatch(/textarea\s*\{[^}]*background:\s*var\(--surface\)/)
+    expect(styles).toMatch(/input\[type="url"\][^{]*\{[^}]*background:\s*var\(--surface\)/)
+    expect(styles).toMatch(/select\s*\{[^}]*background:\s*var\(--surface\)|input\[type="url"\][^{]*\{[^}]*background:\s*var\(--surface\)/)
     expect(styles).toMatch(/button\s*\{[^}]*background:\s*var\(--surface\)/)
   })
 

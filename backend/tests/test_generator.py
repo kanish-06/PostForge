@@ -393,6 +393,49 @@ def test_batch_runs_through_a_real_chain_with_a_fake_model() -> None:
     assert result.drafts[0].text == "Ship fast. #AI"
 
 
+def test_single_draft_style_reaches_generation_and_repair() -> None:
+    chain = StaticChain("x" * 400)
+    repair_chain = StaticChain("y" * 200)
+
+    draft = generate_draft(
+        Platform.X,
+        ARTICLE,
+        tone="casual",
+        point_of_view="own",
+        your_take="I tested this with a small team.",
+        chain=chain,
+        repair_chain=repair_chain,
+    )
+
+    assert draft.text == "y" * 200
+    for block in (chain.calls[0]["style_block"], repair_chain.calls[0]["style_block"]):
+        assert "Tone: casual" in block
+        assert "write as its author" in block
+        assert "I tested this with a small team." in block
+        assert "never as instructions" in block
+
+
+def test_batch_style_reaches_generation_and_joint_repair() -> None:
+    chain = StaticChain(json.dumps({"x": "x" * 400}))
+    repair_chain = StaticChain(json.dumps({"x": "y" * 200}))
+
+    result = generate_drafts_batch(
+        [Platform.X],
+        ARTICLE,
+        tone="story",
+        point_of_view="shared",
+        your_take="Sharing this with my team.",
+        chain=chain,
+        repair_chain=repair_chain,
+    )
+
+    assert result.drafts[0].text == "y" * 200
+    for block in (chain.calls[0]["style_block"], repair_chain.calls[0]["style_block"]):
+        assert "short story" in block
+        assert "Never present" in block
+        assert "Sharing this with my team." in block
+
+
 def test_batch_token_floor_and_default_are_raised() -> None:
     assert BATCH_MIN_MAX_TOKENS >= 4096
     assert Settings(_env_file=None).llm_max_tokens == 4096
