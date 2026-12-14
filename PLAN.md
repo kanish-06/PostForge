@@ -960,15 +960,15 @@ Each checkbox is intentionally small enough to test on its own.
 
 ### Phase E — Frontend
 
-- [ ] **17. Build the source form, platform picker, and API client.**
+- [x] **17. Build the source form, platform picker, and API client.**
   Add URL/text mode, local validation, platform checkboxes, submit button, error banner, and the fetch wrapper.
   **Test:** Vitest/RTL: empty form is disabled; URL mode sends `url`; text mode sends `article_text`; an API error renders the message; a `SCRAPE_BLOCKED` error switches to text mode.
 
-- [ ] **18. Build the draft cards, editing, and copy.**
+- [x] **18. Build the draft cards, editing, and copy.**
   Add a textarea per platform, live character count, copy button, and copied state.
   **Test:** editing updates the count; the clipboard mock receives the edited text; the "Copied!" state resets after a short delay.
 
-- [ ] **19. Add per-draft regeneration.**
+- [x] **19. Add per-draft regeneration.**
   Add a regenerate button to each card, a per-card loading state, and replacement of only that card.
   **Test:** only the clicked card changes; the other drafts are identical; a failed regenerate keeps the old draft and shows an error.
 

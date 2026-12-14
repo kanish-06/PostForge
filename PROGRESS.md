@@ -18,3 +18,6 @@
 - Step 14: expected scrape/LLM failures (403, timeout, 429, 401) keep their documented status/code; responses never echo the key or article text. 7 error tests pass.
 - Step 15: per-IP sliding-window limiter (`RATE_LIMITED`/429 + `Retry-After`, settings-driven) on `POST /api/generate` and `/api/regenerate`, plus a 1 MB `Content-Length` body cap (413); `/api/health` stays exempt. 4 tests pass.
 - Step 16: per-platform sequential generation with partial failures (already covered in step 12) plus an LLM semaphore (4 slots, 5 s queue timeout → 503 `BUSY`; slot released on failure). 5 tests pass; full suite 152 passed, 1 integration deselected.
+- Step 17: source form (URL/text modes, local validation), platform picker fed by `/api/platforms` with fallback metadata, API client with coded errors, and scrape-failure fallback to text mode keeping `source_url` and focusing the textarea; 9 frontend tests pass, build passes.
+- Step 18: one editable draft card per platform with a live character count/over-limit flag, copy button (clipboard + textarea fallback) whose "Copied!" state resets after 2 s; 12 frontend tests pass, build passes.
+- Step 19: per-card Regenerate sends stored article text + `source_url` + current draft, shows a per-card loading state, replaces only that card, and keeps the old draft with an error on failure; 15 frontend tests pass, build passes.
