@@ -167,4 +167,22 @@ describe('App', () => {
     expect(screen.getByLabelText(/draft for X/i)).toHaveValue('Old X draft')
     expect(screen.getByLabelText(/draft for LinkedIn/i)).toHaveValue('LinkedIn draft')
   })
+
+  it('theme toggle at the top switches themes and persists the choice', async () => {
+    window.localStorage.clear()
+    getHealth.mockResolvedValue({ status: 'ok', llm_configured: true, version: '0.1.0' })
+
+    render(<App />)
+    const toggle = await screen.findByRole('button', { name: /switch to dark mode/i })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(document.documentElement.dataset.theme).toBe('light')
+
+    fireEvent.click(toggle)
+
+    expect(
+      await screen.findByRole('button', { name: /switch to light mode/i }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(window.localStorage.getItem('postforge-theme')).toBe('dark')
+  })
 })

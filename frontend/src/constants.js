@@ -8,4 +8,6 @@ export const FALLBACK_PLATFORMS = [
 
 export const COPY_RESET_MS = 2000
 
+export const THEME_STORAGE_KEY = 'postforge-theme'
+
 export const FALLBACK_CODES = ['SCRAPE_BLOCKED', 'SCRAPE_EMPTY', 'SCRAPE_NOT_FOUND']

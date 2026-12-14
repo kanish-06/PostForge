@@ -1,10 +1,51 @@
 :root {
-  /* Light page only: stops browsers rendering native controls dark. */
   color-scheme: light;
+  --bg: #f6f5f2;
+  --surface: #fff;
+  --surface-hover: #ece9e2;
+  --text: #1c1c1e;
+  --text-muted: #444;
+  --border: #d8d5cf;
+  --border-strong: #8f8a80;
+  --focus: #1d4ed8;
+  --ok: #176b3a;
+  --error: #a1271d;
+  --error-bg: #fdecea;
+  --error-border: #d8a49e;
+  --error-text: #7a1f18;
+  --notice-bg: #fff8e1;
+  --notice-text: #4a3a00;
+  --notice-border: #e3cf8a;
+  --warning: #7a5c00;
+  --disabled-text: #6b675f;
+  --disabled-bg: #f0ede6;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   line-height: 1.5;
-  color: #1c1c1e;
-  background: #f6f5f2;
+  color: var(--text);
+  background: var(--bg);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #17181c;
+  --surface: #23252b;
+  --surface-hover: #2f323b;
+  --text: #f2f2f0;
+  --text-muted: #c9ccd4;
+  --border: #4a4d57;
+  --border-strong: #9aa0ae;
+  --focus: #8ab4ff;
+  --ok: #7ee2a8;
+  --error: #ff9d94;
+  --error-bg: #3d2426;
+  --error-border: #8a5550;
+  --error-text: #ffc9c0;
+  --notice-bg: #38300f;
+  --notice-text: #ffe08a;
+  --notice-border: #8a7524;
+  --warning: #ffd166;
+  --disabled-text: #a8adb8;
+  --disabled-bg: #2b2d34;
 }
 
 * {
@@ -15,6 +56,7 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  background: var(--bg);
 }
 
 .app {
@@ -23,6 +65,13 @@ body {
   padding: 3rem 1.25rem 4rem;
   display: grid;
   gap: 1.5rem;
+}
+
+.app-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
 }
 
 h1 {
@@ -38,31 +87,31 @@ h2 {
 
 .tagline {
   margin: 0;
-  color: #444;
+  color: var(--text-muted);
 }
 
 .status {
   padding: 1rem 1.25rem;
-  border: 1px solid #d8d5cf;
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: #fff;
+  background: var(--surface);
   font-size: 0.95rem;
 }
 
 .status-ok {
-  color: #176b3a;
+  color: var(--ok);
 }
 
 .status-error {
-  color: #a1271d;
+  color: var(--error);
 }
 
-/* Forms: explicit light colours so nothing renders dark on the light page. */
+/* Forms: colours come from the theme variables above. */
 input,
 textarea,
 button {
   font: inherit;
-  color: #1c1c1e;
+  color: var(--text);
 }
 
 input[type="text"],
@@ -70,8 +119,8 @@ input[type="url"],
 textarea {
   width: 100%;
   min-width: 0;
-  background: #fff;
-  border: 1px solid #8f8a80;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   padding: 0.625rem 0.75rem;
 }
@@ -81,35 +130,35 @@ textarea {
 }
 
 button {
-  background: #fff;
-  border: 1px solid #8f8a80;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   padding: 0.5rem 1rem;
   cursor: pointer;
 }
 
 button:hover:not(:disabled) {
-  background: #ece9e2;
+  background: var(--surface-hover);
 }
 
 button:disabled {
-  color: #6b675f;
-  background: #f0ede6;
+  color: var(--disabled-text);
+  background: var(--disabled-bg);
   cursor: not-allowed;
 }
 
 input:focus-visible,
 textarea:focus-visible,
 button:focus-visible {
-  outline: 3px solid #1d4ed8;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
 .source-form {
   display: grid;
   gap: 1.25rem;
-  background: #fff;
-  border: 1px solid #d8d5cf;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 1.25rem;
 }
@@ -141,7 +190,7 @@ legend {
 
 .field-hint {
   margin: 0;
-  color: #444;
+  color: var(--text-muted);
   font-size: 0.9rem;
 }
 
@@ -154,22 +203,22 @@ legend {
 }
 
 .platform-limit {
-  color: #444;
+  color: var(--text-muted);
   font-weight: 400;
 }
 
 .error-banner {
-  background: #fdecea;
-  color: #7a1f18;
-  border: 1px solid #d8a49e;
+  background: var(--error-bg);
+  color: var(--error-text);
+  border: 1px solid var(--error-border);
   border-radius: 12px;
   padding: 1rem 1.25rem;
 }
 
 .article-notice {
-  background: #fff8e1;
-  color: #4a3a00;
-  border: 1px solid #e3cf8a;
+  background: var(--notice-bg);
+  color: var(--notice-text);
+  border: 1px solid var(--notice-border);
   border-radius: 12px;
   padding: 1rem 1.25rem;
 }
@@ -181,7 +230,7 @@ legend {
 .platform-errors {
   margin: 0;
   padding-left: 1.25rem;
-  color: #a1271d;
+  color: var(--error);
 }
 
 .draft-list {
@@ -190,8 +239,8 @@ legend {
 }
 
 .draft-card {
-  background: #fff;
-  border: 1px solid #d8d5cf;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 1.25rem;
   display: grid;
@@ -206,12 +255,12 @@ legend {
 }
 
 .char-count {
-  color: #444;
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
 .char-count.over-limit {
-  color: #a1271d;
+  color: var(--error);
   font-weight: 700;
 }
 
@@ -227,11 +276,11 @@ legend {
 }
 
 .draft-warnings {
-  color: #7a5c00;
+  color: var(--warning);
 }
 
 .draft-error {
-  color: #a1271d;
+  color: var(--error);
 }
 
 .draft-actions {

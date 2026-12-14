@@ -5,7 +5,9 @@ import ArticleNotice from './components/ArticleNotice.jsx'
 import DraftCard from './components/DraftCard.jsx'
 import ErrorBanner from './components/ErrorBanner.jsx'
 import SourceForm from './components/SourceForm.jsx'
+import ThemeToggleButton from './components/ThemeToggleButton.jsx'
 import useDrafts from './hooks/useDrafts.js'
+import useTheme from './hooks/useTheme.js'
 
 export default function App() {
   const [health, setHealth] = useState(null)
@@ -21,6 +23,7 @@ export default function App() {
   const focusTextOnMode = useRef(false)
 
   const draftsState = useDrafts()
+  const { isDark, toggleTheme } = useTheme()
 
   useEffect(() => {
     let active = true
@@ -73,7 +76,10 @@ export default function App() {
 
   return (
     <main className="app">
-      <h1>PostForge</h1>
+      <header className="app-header">
+        <h1>PostForge</h1>
+        <ThemeToggleButton isDark={isDark} onToggle={toggleTheme} />
+      </header>
       <p className="tagline">Turn a blog post into social drafts.</p>
       <section className="status" aria-live="polite">
         {healthError && <span className="status-error">API unavailable: {healthError}</span>}

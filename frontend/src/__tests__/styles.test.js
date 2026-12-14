@@ -5,10 +5,24 @@ import { describe, expect, it } from 'vitest'
 const styles = readFileSync(join(process.cwd(), 'src', 'styles.css'), 'utf8')
 
 describe('styles', () => {
-  it('keeps native controls light on the light page', () => {
+  it('keeps native controls matching the active theme', () => {
     expect(styles).toContain('color-scheme: light')
+    expect(styles).toContain(':root[data-theme="dark"]')
+    expect(styles).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark/)
     expect(styles).not.toContain('color-scheme: light dark')
-    expect(styles).toMatch(/input,\s*textarea,\s*button\s*\{[^}]*color:\s*#1c1c1e/)
+    expect(styles).toMatch(/input,\s*textarea,\s*button\s*\{[^}]*color:\s*var\(--text\)/)
+  })
+
+  it('defines the colour variables in both themes', () => {
+    const lightBlock = styles.split(':root[data-theme="dark"]')[0]
+    const darkBlock = styles.split(':root[data-theme="dark"]')[1].split('* {')[0]
+    for (const variable of ['--bg', '--surface', '--text', '--border-strong', '--focus']) {
+      expect(lightBlock).toContain(`${variable}:`)
+      expect(darkBlock).toContain(`${variable}:`)
+    }
+    // Controls take their colours from the variables, not hard-coded values.
+    expect(styles).toMatch(/textarea\s*\{[^}]*background:\s*var\(--surface\)/)
+    expect(styles).toMatch(/button\s*\{[^}]*background:\s*var\(--surface\)/)
   })
 
   it('makes text fields and the draft box full width', () => {
