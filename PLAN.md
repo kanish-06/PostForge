@@ -906,11 +906,11 @@ Each checkbox is intentionally small enough to test on its own.
 
 ### Phase B — Safe article input
 
-- [ ] **5. Implement the URL guard.**
+- [x] **5. Implement the URL guard.**
   Add `url_guard.py` with scheme, credential, port, hostname, DNS, and IP checks.
   **Test:** `pytest tests/test_url_guard.py -q` covers `127.0.0.1`, `10.x`, `192.168.x`, `169.254.169.254`, `::1`, `fc00::`, `file://`, credentials, port 8080, and a valid public URL. Manual: submit `http://127.0.0.1:8000/api/health` and get 422.
 
-- [ ] **6. Implement `SafeSession`.**
+- [x] **6. Implement `SafeSession`.**
   Add manual redirects, per-hop validation, timeout, size cap, content-type check, and `trust_env=False`.
   **Test:** `pytest tests/test_safe_session.py -q` with mocked responses: 302 to `127.0.0.1` is blocked; 3 MB body returns 413; PDF content type returns 422; 4 redirects returns 422.
 
